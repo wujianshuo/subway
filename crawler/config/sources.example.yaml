@@ -1,0 +1,79 @@
+# 默认全部禁用。必须通过法务/来源许可核验，并配置范围后再启用。
+sources:
+  - code: GZ_METRO_TOILET_GUIDE_2025
+    name: 广州地铁《卫生间、母婴室和AED信息》（2025年1月）
+    type: OFFICIAL_PUBLIC_PDF_REFERENCE
+    adapter: official_reference_csv
+    enabled: false
+    permission_status: PENDING_REVIEW
+    access_method: MANUAL_REFERENCE_IMPORT
+    url: https://www.gz.gov.cn/attachment/7/7792/7792257/10198995.pdf
+    schedule: MANUAL_OR_MONTHLY_REVIEW
+    auto_fetch_enabled: false
+    data_use: 只允许保存来源原始候选记录；不得未经核实直接展示
+    notes: 目前文档说明可通过广州地铁官方APP查询设置；尚未确认可批量自动采集和再利用许可
+
+  - code: OPENSTREETMAP_OVERPASS
+    name: OpenStreetMap 公共厕所候选数据
+    type: OSM_ODBL
+    adapter: osm_overpass
+    enabled: false
+    permission_status: CONDITIONAL_REVIEW
+    access_method: OVERPASS_API
+    endpoint: https://overpass-api.de/api/interpreter
+    bbox: null
+    license: ODbL-1.0
+    attribution: © OpenStreetMap contributors
+    schedule: MONTHLY
+    auto_fetch_enabled: false
+    data_use: 仅进入候选数据区；需实现ODbL署名与数据共享合规策略
+    notes: 需要先获得2号线车站周边范围坐标，不能对全广州市无边界地重复抓取
+
+  - code: GZ_PUBLIC_DATA
+    name: 广州市公共数据开放平台
+    type: GOVERNMENT_OPEN_DATA
+    adapter: dataset_api_or_download
+    enabled: false
+    permission_status: PENDING_DATASET_DISCOVERY
+    access_method: OFFICIAL_DATASET_API_OR_DOWNLOAD
+    url: https://data.gz.gov.cn/home.html
+    dataset_id: null
+    schedule: MONTHLY
+    auto_fetch_enabled: false
+    notes: 尚未确认存在与地铁站内厕所匹配的数据集；找到具体数据集ID和许可后再开发适配器
+
+  - code: AMAP_MAP_API
+    name: 高德地图开放平台
+    type: MAP_RENDER_AND_NAVIGATION
+    adapter: frontend_sdk
+    enabled: false
+    permission_status: PENDING_KEY_CONFIGURATION
+    access_method: OFFICIAL_JS_API_AND_URI_API
+    url: https://lbs.amap.com/
+    schedule: ON_DEMAND
+    auto_fetch_enabled: false
+    notes: 仅用于地图展示和导航，不作为爬取POI并另建数据库的数据源
+
+  - code: GZ_METRO_OFFICIAL_SERVICE
+    name: 广州地铁乘客服务页面
+    type: OFFICIAL_WEB_REFERENCE
+    adapter: manual_review_only
+    enabled: false
+    permission_status: PENDING_REVIEW
+    access_method: MANUAL_PUBLIC_PAGE_REVIEW
+    url: https://cs.gzmtr.com/ckfw/
+    schedule: MONTHLY_REVIEW
+    auto_fetch_enabled: false
+    notes: 暂未发现可批量下载的厕所设施结构化接口；不得模拟登录/绕过访问控制
+
+  - code: GZ_METRO_OFFICIAL_QR
+    name: 广州地铁官方扫码如厕指引/公众号/APP/乘车码小程序
+    type: OFFICIAL_QUERY_CHANNEL
+    adapter: manual_review_only
+    enabled: false
+    permission_status: PENDING_REVIEW
+    access_method: MANUAL_USER_VISIBLE_QUERY
+    url: https://huacheng.gz-cmc.com/pages/2024/01/14/SF113795457f25c7cc0021447daca314.html
+    schedule: MONTHLY_REVIEW
+    auto_fetch_enabled: false
+    notes: 公开报道确认官方提供多种查询渠道，但未确认向第三方开放批量接口；不得绕过登录/验证

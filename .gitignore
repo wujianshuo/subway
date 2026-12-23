@@ -1,0 +1,18 @@
+.env
+.env.*
+!.env.example
+**/.env.local
+**/node_modules/
+**/dist/
+**/target/
+**/.venv/
+**/__pycache__/
+*.pyc
+.idea/
+.vscode/
+.DS_Store
+# Downloaded source snapshots are reproducible and are not committed by default
+data/source_snapshots/*.pdf
+data/source_snapshots/*.pdf.part
+data/source_snapshots/*.meta.json
+data/source_snapshots/*.txt

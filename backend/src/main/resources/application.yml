@@ -1,0 +1,26 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+spring:
+  application:
+    name: metro2-toilet-backend
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3307/metro2_toilet?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${DB_USERNAME:metro2_app}
+    password: ${DB_PASSWORD:change_me_app_password}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  sql:
+    init:
+      mode: never # 数据库由 Docker 初始化脚本管理；后续正式迁移改用 Flyway
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+app:
+  admin-token: ${ADMIN_API_TOKEN:}
+  data-status:
+    display-unverified: false
