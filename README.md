@@ -135,7 +135,7 @@ python -m crawler.import_official_reference --dry-run
 
 ## 7. V0.2 数据源调查与导入准备
 
-2026-12-23完成首轮数据源核验，详见 `docs/source-review/2026-12-23-数据源核验报告.md`。
+2026-12-23完成首轮数据源核验，核验结论见本节下列条目；补充来源核对见 `docs/source-review/2026-12-23-补充来源核对-MetroMan.md`。独立的《数据源核验报告》尚未单独归档。
 
 - 已把广州地铁2025年1月公开《卫生间、母婴室和AED信息》资料中2号线24个站点的原始表格文字转录为 `data/reference/gzmetro_line2_guide_2025_01_raw.csv`。
 - 这24条是站点级原始候选记录，不是24个厕所。表格包含多类设施，必须先人工对照PDF图例复核，不能直接作为厕所设施展示。
