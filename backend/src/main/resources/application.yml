@@ -1,17 +1,42 @@
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
+  # 生产环境由 Nginx 终止 HTTPS，这里按代理头还原真实协议和客户端地址。
+  forward-headers-strategy: framework
+  tomcat:
+    remote-ip-header: X-Forwarded-For
+    max-swallow-size: 12MB
+
 spring:
   application:
     name: metro2-toilet-backend
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3307/metro2_toilet?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    url: ${DB_URL:jdbc:mysql://localhost:3307/metro2_toilet?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
     username: ${DB_USERNAME:metro2_app}
     password: ${DB_PASSWORD:change_me_app_password}
     driver-class-name: com.mysql.cj.jdbc.Driver
-  sql:
-    init:
-      mode: never # 数据库由 Docker 初始化脚本管理；后续正式迁移改用 Flyway
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      connection-timeout: 10000
+      pool-name: metro2-pool
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # 已有 V0.2/V0.3/V0.4 数据库没有 flyway_schema_history，按基线版本跳过历史脚本。
+    baseline-on-migrate: true
+    baseline-version: ${FLYWAY_BASELINE_VERSION:5}
+    baseline-description: 历史 database/init 脚本
+    validate-on-migrate: true
+    clean-disabled: true
+  servlet:
+    multipart:
+      max-file-size: 8MB
+      max-request-size: 12MB
+      file-size-threshold: 1MB
+
 management:
   endpoints:
     web:
@@ -20,7 +45,46 @@ management:
   endpoint:
     health:
       show-details: never
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: true
+
 app:
-  admin-token: ${ADMIN_API_TOKEN:}
-  data-status:
-    display-unverified: false
+  # dev / prod。prod 会执行启动自检，禁止默认口令、空密钥和明文 Cookie。
+  environment: ${APP_ENV:dev}
+  admin:
+    session-cookie-name: ${ADMIN_COOKIE_NAME:METRO2_SID}
+    session-ttl-minutes: ${ADMIN_SESSION_TTL_MINUTES:480}
+    cookie-secure: ${ADMIN_COOKIE_SECURE:false}
+    max-failed-logins: ${ADMIN_MAX_FAILED_LOGINS:5}
+    lock-minutes: ${ADMIN_LOCK_MINUTES:15}
+    bootstrap-username: ${ADMIN_BOOTSTRAP_USERNAME:}
+    bootstrap-password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+    bootstrap-display-name: ${ADMIN_BOOTSTRAP_DISPLAY_NAME:系统管理员}
+  legacy-admin-token:
+    # 兼容 V0.3 的 X-Admin-Token 脚本入口，默认关闭；生产环境必须保持关闭。
+    enabled: ${LEGACY_ADMIN_TOKEN_ENABLED:false}
+    token: ${ADMIN_API_TOKEN:}
+    principal-name: ${LEGACY_ADMIN_PRINCIPAL:legacy-admin-token}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    public-per-minute: ${RATE_LIMIT_PUBLIC:300}
+    admin-per-minute: ${RATE_LIMIT_ADMIN:120}
+    login-per-minute: ${RATE_LIMIT_LOGIN:10}
+    feedback-per-minute: ${RATE_LIMIT_FEEDBACK:6}
+    media-per-minute: ${RATE_LIMIT_MEDIA:30}
+  candidates:
+    public-display: ${CANDIDATES_PUBLIC_DISPLAY:false}
+  media:
+    root: ${MEDIA_ROOT:./data/media}
+
+logging:
+  level:
+    root: INFO
+    cn.metro2.toilet: ${LOG_LEVEL_APP:INFO}
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"
+  file:
+    name: ${LOG_FILE:./logs/metro2-backend.log}

@@ -1,0 +1,13 @@
+# 生产环境：启动自检会拒绝不安全的配置组合。
+app:
+  environment: prod
+  admin:
+    cookie-secure: true
+  legacy-admin-token:
+    enabled: false
+  rate-limit:
+    enabled: true
+logging:
+  level:
+    root: WARN
+    cn.metro2.toilet: INFO

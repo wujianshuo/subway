@@ -12,7 +12,8 @@ public class HealthController {
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("status", "UP");
         result.put("service", "metro2-toilet-backend");
-        result.put("version", "0.3.1-java8");
+        result.put("version", "0.5.0");
+        result.put("dataBoundary", "只输出已核实发布的数据");
         return result;
     }
 }

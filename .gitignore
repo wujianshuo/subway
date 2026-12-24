@@ -11,8 +11,17 @@
 .idea/
 .vscode/
 .DS_Store
-# Downloaded source snapshots are reproducible and are not committed by default
+
+# ä‹è½ç„æ¥æå«ç§å¯ä¥éæ°è·å–ïŒé˜è¤äå¥å“
 data/source_snapshots/*.pdf
 data/source_snapshots/*.pdf.part
 data/source_snapshots/*.meta.json
 data/source_snapshots/*.txt
+
+# æ¬å°èèŒä§ç©ãæ¥å—äç°åºç§ç‡ïŒäå¥å“
+logs/
+backend/logs/
+data/media/
+media/
+deploy/nginx/certs/
+*.log

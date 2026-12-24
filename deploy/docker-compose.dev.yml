@@ -1,0 +1,6 @@
+# 开发环境覆盖文件：把数据库端口发布到本机，供 crawler 和 IDE 直连。
+# 用法：docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml --env-file deploy/.env up -d mysql
+services:
+  mysql:
+    ports:
+      - "3307:3306"

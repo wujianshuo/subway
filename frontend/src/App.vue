@@ -1,143 +1,298 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ToiletMap from './components/ToiletMap.vue'
-import AdminReviewPanel from './components/AdminReviewPanel.vue'
-import { getStationFacilities, getStationFacilityCandidates, getStations } from './services/api'
-import type { Facility, FacilityReferenceCandidate, Station } from './types'
+import AdminConsole from './components/AdminConsole.vue'
+import RouteGuide from './components/RouteGuide.vue'
+import FeedbackForm from './components/FeedbackForm.vue'
+import {
+  getCandidateAccess, getCancelable, getFacilityDetail, getStationFacilities,
+  getStationFacilityCandidates, getStationDetail, isCanceled, errorMessage,
+} from './services/api'
+import {
+  amapH5RouteUrl, amapNavigationUrl, debounce, facilityTypeLabel, formatDateTime,
+  navigationDecision, operatingLabel, paidAreaLabel, triLabel,
+} from './utils/display'
+import type {
+  CandidateAccess, Facility, FacilityDetail, FacilityReferenceCandidate, Station, StationDetail,
+} from './types'
 
 const activeView = ref<'finder' | 'admin'>('finder')
 const stations = ref<Station[]>([])
 const facilities = ref<Facility[]>([])
-const referenceCandidates = ref<FacilityReferenceCandidate[]>([])
-const referenceError = ref('')
+const candidates = ref<FacilityReferenceCandidate[]>([])
+const candidateAccess = ref<CandidateAccess | null>(null)
+const stationDetail = ref<StationDetail | null>(null)
+const detail = ref<FacilityDetail | null>(null)
 const selectedStationId = ref<number | null>(null)
+const selectedFacilityId = ref<number | null>(null)
 const keyword = ref('')
 const loading = ref(false)
+const detailLoading = ref(false)
 const error = ref('')
-const selectedStation = computed(() => stations.value.find((station) => station.id === selectedStationId.value) ?? null)
+const navHint = ref('')
+const previewPhoto = ref('')
+
+let stationRequest: { cancel: () => void } | null = null
+
+const selectedStation = computed(() => stations.value.find((item) => item.id === selectedStationId.value) ?? null)
+const routeCount = computed(() => detail.value?.routes.length ?? 0)
+const nav = computed(() => navigationDecision(detail.value, routeCount.value))
+const primaryTarget = computed(() => {
+  const targets = detail.value?.navigationTargets ?? []
+  return targets.length ? targets[0] : null
+})
 
 async function loadStations() {
   loading.value = true
   error.value = ''
+  if (stationRequest) stationRequest.cancel()
+  const handle = getCancelable<Station[]>('/stations', keyword.value ? { q: keyword.value } : undefined)
+  stationRequest = handle
   try {
-    stations.value = await getStations(keyword.value)
-    if (stations.value.length && !stations.value.some((station) => station.id === selectedStationId.value)) {
+    stations.value = await handle.promise
+    if (stations.value.length && !stations.value.some((item) => item.id === selectedStationId.value)) {
       selectedStationId.value = stations.value[0].id
     }
-  } catch {
-    error.value = '无法连接后端服务。请确认 MySQL 和 Spring Boot 已启动。'
+    if (!stations.value.length) error.value = '没有匹配的车站，可换站名或编号再试。'
+  } catch (cause) {
+    if (!isCanceled(cause)) error.value = errorMessage(cause, '无法连接后端服务。请确认 MySQL 和 Spring Boot 已启动。')
   } finally {
-    loading.value = false
+    if (stationRequest === handle) {
+      stationRequest = null
+      loading.value = false
+    }
   }
 }
 
-async function loadFacilities(stationId: number) {
-  const [facilityResult, candidateResult] = await Promise.allSettled([
+const debouncedSearch = debounce(loadStations, 300)
+
+async function loadStationData(stationId: number) {
+  selectedFacilityId.value = null
+  detail.value = null
+  const [stationResult, facilityResult, candidateResult, accessResult] = await Promise.allSettled([
+    getStationDetail(stationId),
     getStationFacilities(stationId),
     getStationFacilityCandidates(stationId),
+    getCandidateAccess(stationId),
   ])
-  if (facilityResult.status === 'fulfilled') {
-    facilities.value = facilityResult.value
-  } else {
-    facilities.value = []
-    error.value = '厕所信息加载失败，请检查后端接口。'
-  }
-  if (candidateResult.status === 'fulfilled') {
-    referenceCandidates.value = candidateResult.value
-    referenceError.value = ''
-  } else {
-    referenceCandidates.value = []
-    referenceError.value = '历史参考资料尚未加载。请确认已执行数据库迁移 005 并重启后端。'
+  stationDetail.value = stationResult.status === 'fulfilled' ? stationResult.value : null
+  facilities.value = facilityResult.status === 'fulfilled' ? facilityResult.value : []
+  candidates.value = candidateResult.status === 'fulfilled' ? candidateResult.value : []
+  candidateAccess.value = accessResult.status === 'fulfilled' ? accessResult.value : null
+}
+
+async function openFacility(facilityId: number) {
+  detailLoading.value = true
+  selectedFacilityId.value = facilityId
+  navHint.value = ''
+  try {
+    detail.value = await getFacilityDetail(facilityId)
+  } catch (cause) {
+    detail.value = null
+    navHint.value = errorMessage(cause, '设施详情加载失败。')
+  } finally {
+    detailLoading.value = false
   }
 }
 
-function candidateTypeLabel(type: string) {
-  const labels: Record<string, string> = {
-    STATION_TOILET: '车站卫生间候选',
-    OUTSIDE_PUBLIC_TOILET: '站外市政公共卫生间候选',
-    OUTSIDE_COMMERCIAL_TOILET: '站外商业场所卫生间候选',
-    MOTHER_BABY_ROOM: '母婴室候选',
-    UNCLASSIFIED_MIXED: '混合设施描述（待分类）',
-  }
-  return labels[type] || '设施候选（待分类）'
+/** 未核实时返回 null，由模板显示“未核实”，不默认显示“无”。 */
+function triFromCode(value: string | null, yes = '有', no = '无'): string | null {
+  if (value === 'YES') return yes
+  if (value === 'NO') return no
+  return null
 }
 
-function openAmapNavigation(facility: Facility) {
-  if (!facility.hasVerifiedNavigationTarget || facility.targetLongitude == null || facility.targetLatitude == null) {
-    window.alert('该设施暂时没有经过核实的导航目标。请使用站内指引，或等待数据核实。')
+function openNavigation(kind: 'app' | 'h5') {
+  const target = primaryTarget.value
+  if (!target) {
+    navHint.value = '该设施没有核实坐标，不能把车站中心点当作厕所位置导航。请按站内路线指引行走。'
     return
   }
-  const url = new URL('https://uri.amap.com/navigation')
-  url.searchParams.set('from', '')
-  url.searchParams.set('to', `${facility.targetLongitude},${facility.targetLatitude},${facility.targetName ?? facility.facilityName}`)
-  url.searchParams.set('mode', 'walk')
-  url.searchParams.set('src', 'metro2_toilet_finder')
-  url.searchParams.set('coordinate', 'gaode')
-  url.searchParams.set('callnative', '1')
-  window.location.href = url.toString()
+  const payload = { longitude: target.longitude, latitude: target.latitude, name: detail.value?.facilityName }
+  if (kind === 'app') {
+    window.location.href = amapNavigationUrl(payload)
+    window.setTimeout(() => { navHint.value = '如果没有唤起高德 APP，请使用网页步行导航或站内路线。' }, 1500)
+  } else {
+    window.open(amapH5RouteUrl(payload), '_blank', 'noopener')
+  }
 }
 
 watch(selectedStationId, async (id) => {
-  if (id !== null) await loadFacilities(id)
+  if (id !== null) await loadStationData(id)
 })
 onMounted(loadStations)
+onBeforeUnmount(() => { if (stationRequest) stationRequest.cancel() })
 </script>
 
 <template>
   <main class="app-page">
     <nav class="view-switch" aria-label="主导航">
       <button :class="{ active: activeView === 'finder' }" @click="activeView = 'finder'">乘客查询</button>
-      <button :class="{ active: activeView === 'admin' }" @click="activeView = 'admin'">数据审核后台</button>
+      <button :class="{ active: activeView === 'admin' }" @click="activeView = 'admin'">管理后台</button>
     </nav>
 
     <template v-if="activeView === 'finder'">
       <header class="hero">
         <div class="eyebrow">GUANGZHOU METRO · LINE 2</div>
         <h1>地铁厕所查询</h1>
-        <p>先找到设施信息，再选择地图导航或站内指引。</p>
-        <div class="scope-note">当前为开发版：未核实的厕所资料不会作为正式设施展示或导航。</div>
+        <p>选择车站 → 查看设施 → 地图导航，或按站内照片路线行走。</p>
+        <div class="scope-note">未核实的资料不会作为正式设施展示，也不会生成导航目标。</div>
       </header>
+
       <section class="content-grid">
         <div class="panel station-panel">
-          <div class="section-heading"><div><h2>选择地铁站</h2><p>广州地铁2号线 · 站点候选清单</p></div><span class="count">{{ stations.length }}站</span></div>
-          <input v-model="keyword" class="search-input" placeholder="搜索站点名称" @input="loadStations" />
-          <div v-if="error" class="error-message">{{ error }}</div>
-          <div v-if="loading" class="empty-state">正在加载站点……</div>
-          <div v-else class="station-list">
-            <button v-for="station in stations" :key="station.id" class="station-item" :class="{ active: selectedStationId === station.id }" @click="selectedStationId = station.id">
-              <span class="station-order">{{ String(station.stationOrder).padStart(2, '0') }}</span><span class="station-name">{{ station.stationName }}</span><span class="pending-tag">待核实</span>
-            </button>
+          <div class="section-heading">
+            <div><h2>选择地铁站</h2><p>广州地铁2号线 · {{ stations.length }} 站</p></div>
+          </div>
+          <input v-model="keyword" class="search-input" placeholder="搜索站名、编号" @input="debouncedSearch" />
+          <div v-if="loading" class="empty-state">正在加载车站……</div>
+          <div v-else-if="error && !stations.length" class="error-message">{{ error }}</div>
+          <ol v-else class="station-list">
+            <li v-for="station in stations" :key="station.id">
+              <button class="station-item" :class="{ active: selectedStationId === station.id }"
+                @click="selectedStationId = station.id">
+                <span class="station-order">{{ String(station.stationOrder).padStart(2, '0') }}</span>
+                <span class="station-name">{{ station.stationName }}</span>
+                <span class="pending-tag">{{ station.dataStatus === 'VERIFIED' ? '已核实' : '待核实' }}</span>
+              </button>
+            </li>
+          </ol>
+
+          <div v-if="stationDetail" class="station-summary">
+            <h3>{{ stationDetail.stationName }} 数据情况</h3>
+            <p><span>已核实设施</span><strong>{{ stationDetail.verifiedFacilityCount }}</strong></p>
+            <p><span>已发布路线</span><strong>{{ stationDetail.publishedRouteCount }}</strong></p>
+            <p><span>历史资料候选</span><strong>{{ stationDetail.historicalCandidateCount }}</strong></p>
+            <p><span>站点坐标</span><strong>{{ stationDetail.coordinateVerified ? '已核实' : '待核实' }}</strong></p>
+            <p v-if="stationDetail.transferLines" class="muted">换乘：{{ stationDetail.transferLines }}</p>
           </div>
         </div>
+
         <div class="main-column">
           <section class="panel facility-panel">
-            <div class="section-heading"><div><h2>{{ selectedStation?.stationName ?? '站点设施' }}</h2><p>已实地核实并发布的厕所设施</p></div><span class="count">{{ facilities.length }}项</span></div>
-            <div v-if="!facilities.length" class="empty-state"><div class="empty-icon">⌕</div><strong>暂时没有已核实并发布的厕所资料</strong><span>这不代表该站没有厕所。下方会展示历史公开资料候选，供核实使用。</span></div>
-            <article v-for="facility in facilities" :key="facility.id" class="facility-card">
-              <div class="facility-main"><div><h3>{{ facility.facilityName }}</h3><p>{{ facility.locationDesc || '具体位置待核实' }}</p></div><span class="verified-tag">已核实</span></div>
-              <div class="facility-meta"><span>母婴室：{{ facility.hasMotherBaby === null ? '未知' : facility.hasMotherBaby ? '有' : '无' }}</span><span>付费区：{{ facility.paidAreaStatus === 'UNKNOWN' ? '未知' : facility.paidAreaStatus }}</span></div>
-              <button class="primary-button" :disabled="!facility.hasVerifiedNavigationTarget" @click="openAmapNavigation(facility)">打开高德导航</button>
+            <div class="section-heading">
+              <div><h2>{{ selectedStation?.stationName ?? '车站设施' }}</h2><p>已实地核实并发布的设施</p></div>
+              <span class="count">{{ facilities.length }} 项</span>
+            </div>
+            <div v-if="!facilities.length" class="empty-state">
+              <div class="empty-icon">⌕</div>
+              <strong>该站暂无已核实发布的厕所资料</strong>
+              <span>这不代表该站没有厕所。可参考下方历史资料，或提交纠错帮助补充。</span>
+            </div>
+            <article v-for="facility in facilities" :key="facility.id" class="facility-card"
+              :class="{ picked: selectedFacilityId === facility.id }">
+              <div class="facility-main">
+                <div>
+                  <h3>{{ facility.facilityName }}</h3>
+                  <p>{{ facility.locationDesc || '具体位置未记录' }}</p>
+                </div>
+                <span class="verified-tag">已核实</span>
+              </div>
+              <div class="facility-meta">
+                <span>类型：{{ facilityTypeLabel(facility.facilityType) }}</span>
+                <span>母婴室：{{ triLabel(facility.hasMotherBaby) }}</span>
+                <span>付费区：{{ paidAreaLabel(facility.paidAreaStatus) }}</span>
+              </div>
+              <button class="primary-button" @click="openFacility(facility.id)">查看位置与站内路线</button>
             </article>
           </section>
+
+          <section v-if="selectedFacilityId !== null || navHint" class="panel detail-panel">
+            <div class="section-heading">
+              <div><h2>设施详情与导航</h2><p>没有核实的信息一律标注“未核实”</p></div>
+              <button v-if="detail" class="ghost-button" @click="selectedFacilityId = null; detail = null">收起</button>
+            </div>
+            <div v-if="detailLoading" class="empty-state">正在加载设施详情……</div>
+            <div v-else-if="!detail" class="empty-state">{{ navHint || '请从上方选择一项已核实设施。' }}</div>
+            <template v-else>
+              <div class="detail-grid">
+                <div><span>厕所名称</span><strong>{{ detail.facilityName }}</strong></div>
+                <div><span>所属车站</span><strong>{{ detail.stationName }}（第{{ detail.stationOrder }}站）</strong></div>
+                <div><span>设施类型</span><strong>{{ facilityTypeLabel(detail.facilityType) }}</strong></div>
+                <div><span>具体位置</span><strong>{{ detail.locationDesc || '未核实' }}</strong></div>
+                <div><span>所在楼层</span><strong>{{ detail.floorDesc || '未核实' }}</strong></div>
+                <div><span>是否站内</span><strong>{{ triFromCode(detail.inStation, '站内', '站外') ?? '未核实' }}</strong></div>
+                <div><span>付费区</span><strong>{{ paidAreaLabel(detail.paidAreaStatus) }}</strong></div>
+                <div><span>最近出口</span><strong>{{ detail.exitNo || '未核实' }}</strong></div>
+                <div><span>男厕设施</span><strong>{{ detail.maleFacilityDesc || '未核实' }}</strong></div>
+                <div><span>女厕设施</span><strong>{{ detail.femaleFacilityDesc || '未核实' }}</strong></div>
+                <div><span>母婴室</span><strong>{{ triFromCode(detail.hasMotherBaby) ?? '未核实' }}</strong></div>
+                <div><span>母婴室位置</span><strong>{{ detail.motherBabyLocationDesc || '未核实' }}</strong></div>
+                <div><span>无障碍设施</span><strong>{{ triFromCode(detail.hasAccessibleFacility) ?? '未核实' }}</strong></div>
+                <div><span>开放状态</span><strong>{{ operatingLabel(detail.operatingStatus) }}</strong></div>
+                <div><span>开放时间</span><strong>{{ detail.openTimeDesc || '未核实' }}</strong></div>
+                <div><span>最近核实</span><strong>{{ formatDateTime(detail.lastVerifiedAt) }}</strong></div>
+              </div>
+
+              <div class="nav-block" :class="'nav-' + nav.mode">
+                <strong>{{ nav.label }}</strong>
+                <p>{{ nav.hint }}</p>
+                <div class="nav-actions">
+                  <button class="primary-button" :disabled="nav.mode === 'NONE' || nav.mode === 'ROUTE_ONLY'"
+                    @click="openNavigation('app')">唤起高德 APP</button>
+                  <button class="secondary-button" :disabled="nav.mode === 'NONE' || nav.mode === 'ROUTE_ONLY'"
+                    @click="openNavigation('h5')">网页步行导航</button>
+                </div>
+                <p v-if="navHint" class="admin-notice">{{ navHint }}</p>
+                <p v-if="detail.navigationTargets.length" class="muted">
+                  导航目标：{{ detail.navigationTargets[0].targetName }}
+                  （{{ detail.navigationTargets[0].targetType }} · {{ detail.navigationTargets[0].coordinateSystem }}）
+                </p>
+              </div>
+
+              <div class="route-block">
+                <h3>站内照片与文字路线</h3>
+                <RouteGuide :routes="detail.routes" @preview="previewPhoto = $event" />
+              </div>
+
+              <FeedbackForm :station-id="detail.stationId" :station-name="detail.stationName"
+                :facility-id="detail.id" :facility-name="detail.facilityName" />
+            </template>
+          </section>
+
           <section class="panel candidate-panel">
-            <div class="section-heading"><div><h2>历史公开资料参考</h2><p>广州地铁2025年1月《卫生间、母婴室和AED信息》</p></div><span class="count">{{ referenceCandidates.length }}条候选</span></div>
-            <div class="reference-warning">以下是历史公开资料转录记录，不代表当前设施状态。未经实地核实，不可作为正式设施或高德导航目标。</div>
-            <div v-if="referenceError" class="empty-state">{{ referenceError }}</div>
-            <div v-else-if="!referenceCandidates.length" class="empty-state">该站暂无历史候选记录，仍需通过其他公开来源或实地调查补充。</div>
-            <article v-for="candidate in referenceCandidates" :key="candidate.candidateCode" class="candidate-card">
-              <div class="candidate-heading"><strong>{{ candidate.candidateName }}</strong><span class="pending-tag">待实地核实</span></div>
-              <div class="candidate-type">{{ candidateTypeLabel(candidate.candidateType) }} · {{ candidate.sourceDocumentDate }}</div>
-              <p>{{ candidate.locationDesc }}</p>
-              <small>{{ candidate.sourceLegend || '原始资料图例待复核' }}</small>
-              <div class="candidate-source"><a :href="candidate.sourceUrl" target="_blank" rel="noreferrer">查看广州地铁公开原文</a><span>PDF第{{ candidate.sourcePdfPageIndex + 1 }}页</span></div>
+            <div class="section-heading">
+              <div><h2>历史公开资料参考</h2><p>仅供核实线索，不代表当前状态</p></div>
+              <span class="count">{{ candidates.length }} 条可见</span>
+            </div>
+            <div v-if="candidates.length" class="reference-warning">
+              以下为历史公开资料转录，未经实地核实，不能作为正式设施或导航目标。
+            </div>
+            <div v-else-if="candidateAccess && candidateAccess.restricted > 0" class="reference-warning">
+              {{ candidateAccess.message || '该站历史资料来源尚未确认对外展示许可，仅可在管理后台查阅。' }}
+            </div>
+            <div v-else class="empty-state">该站暂无可展示的历史资料候选，需通过其他获准来源或实地调查补充。</div>
+            <article v-for="item in candidates" :key="item.candidateCode" class="candidate-card">
+              <div class="candidate-heading"><strong>{{ item.candidateName }}</strong><span class="pending-tag">待实地核实</span></div>
+              <div class="candidate-type">{{ facilityTypeLabel(item.candidateType) }} · {{ item.sourceDocumentDate }}</div>
+              <p>{{ item.locationDesc }}</p>
+              <small>{{ item.sourceLegend || '原始资料图例待复核' }}</small>
+              <div class="candidate-source">
+                <a v-if="item.sourceUrl" :href="item.sourceUrl" target="_blank" rel="noreferrer">查看来源原文</a>
+                <span>PDF第{{ item.sourcePdfPageIndex + 1 }}页</span>
+              </div>
             </article>
           </section>
-          <section class="panel map-panel"><div class="section-heading"><div><h2>地图位置</h2><p>仅显示已核实的厕所导航目标</p></div></div><ToiletMap :facilities="facilities" /></section>
+
+          <section class="panel map-panel">
+            <div class="section-heading"><div><h2>地图位置</h2><p>仅显示已核实的导航目标</p></div></div>
+            <ToiletMap :facilities="facilities" :selected-station="selectedStation" />
+          </section>
+
+          <section v-if="selectedStationId" class="panel">
+            <FeedbackForm :station-id="selectedStationId" :station-name="selectedStation?.stationName ?? ''" />
+          </section>
         </div>
       </section>
+
       <footer>数据状态透明 · 未核实信息不作为导航目标 · 广州地铁2号线</footer>
+
+      <div v-if="previewPhoto" class="photo-mask" @click="previewPhoto = ''">
+        <img :src="previewPhoto" alt="现场照片大图" />
+        <span>点击任意位置关闭</span>
+      </div>
     </template>
 
-    <AdminReviewPanel v-else />
+    <AdminConsole v-else />
   </main>
 </template>
