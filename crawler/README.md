@@ -160,3 +160,12 @@ python -m crawler.collect_osm_line2_candidates --fetch --apply --i-understand-od
 共 43 项，覆盖分段器、官方 PDF 抓取、候选导入、OSM 查询构造、参考 CSV 导入、
 实地调查校验和数据质量检查。crawler/tests/__init__.py 已补齐，
 带 -t crawler 的调用方式同样可用。
+
+## 14. 小红书人工摘录数据（V0.5）
+
+位置：data/manual_clues/xiaohongshu_clues.csv（示例已含 EXAMPLE-001/002，正式使用时删除）
+合规与流程说明：docs/22-V0.5-小红书来源评估与人工摘录.md
+模板字段说明：data/manual_clues/TEMPLATE.md
+迁移：V12__xiaohongshu_manual_source.sql（登记 XIAOHONGSHU_MANUAL 来源）
+导入：python -m crawler.import_xhs_clues --dry-run / --apply
+测试：crawler/tests/test_xhs_clues_import.py（14 项）
