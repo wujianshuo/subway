@@ -1,24 +1,102 @@
+name: metro2-toilet
+
 services:
   mysql:
     image: mysql:8.4
     container_name: metro2-toilet-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change_me_root_password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 deploy/.env 中设置 MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-metro2_toilet}
       MYSQL_USER: ${MYSQL_USER:-metro2_app}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change_me_app_password}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 deploy/.env 中设置 MYSQL_PASSWORD}
       TZ: Asia/Shanghai
-    ports:
-      - "3307:3306"
+    # 生产环境不把数据库端口发布到宿主机，只有容器网络内的后端可以访问。
+    expose:
+      - "3306"
     volumes:
       - metro2_mysql_data:/var/lib/mysql
-      - ../database/init:/docker-entrypoint-initdb.d:ro
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p$$MYSQL_ROOT_PASSWORD"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
       interval: 10s
       timeout: 5s
       retries: 12
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/backend.Dockerfile
+    image: metro2-toilet-backend:${APP_VERSION:-0.5.0}
+    container_name: metro2-toilet-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      APP_ENV: prod
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-metro2_toilet}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      DB_USERNAME: ${MYSQL_USER:-metro2_app}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?请在 deploy/.env 中设置 MYSQL_PASSWORD}
+      ADMIN_COOKIE_SECURE: "true"
+      ADMIN_COOKIE_NAME: ${ADMIN_COOKIE_NAME:-METRO2_SID}
+      ADMIN_SESSION_TTL_MINUTES: ${ADMIN_SESSION_TTL_MINUTES:-480}
+      ADMIN_BOOTSTRAP_USERNAME: ${ADMIN_BOOTSTRAP_USERNAME:-}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
+      LEGACY_ADMIN_TOKEN_ENABLED: "false"
+      RATE_LIMIT_ENABLED: "true"
+      CANDIDATES_PUBLIC_DISPLAY: ${CANDIDATES_PUBLIC_DISPLAY:-false}
+      MEDIA_ROOT: /var/lib/metro2/media
+      LOG_FILE: /var/log/metro2/backend.log
+      TZ: Asia/Shanghai
+    volumes:
+      - metro2_media:/var/lib/metro2
+      - metro2_logs:/var/log/metro2
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/frontend.Dockerfile
+    image: metro2-toilet-web:${APP_VERSION:-0.5.0}
+    container_name: metro2-toilet-web
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - metro2_media:/var/lib/metro2/media:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    environment:
+      TZ: Asia/Shanghai
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
 volumes:
   metro2_mysql_data:
+  metro2_media:
+  metro2_logs:

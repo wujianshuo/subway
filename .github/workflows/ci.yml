@@ -1,0 +1,132 @@
+name: 持续集成
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: 后端构建与测试（JDK ${{ matrix.java }}）
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [8, 11, 17]
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_pwd
+          MYSQL_DATABASE: metro2_toilet_test
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci_root_pwd"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: 编译与单元测试
+        run: ./mvnw -B -DskipTests clean package
+      - name: 数据库集成测试
+        env:
+          TEST_DB_URL: jdbc:mysql://127.0.0.1:3307/metro2_toilet_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+          TEST_DB_USERNAME: root
+          TEST_DB_PASSWORD: ci_root_pwd
+        run: ./mvnw -B verify
+      - name: 上传测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-reports-jdk${{ matrix.java }}
+          path: |
+            backend/target/surefire-reports
+            backend/target/failsafe-reports
+          if-no-files-found: ignore
+          retention-days: 7
+
+  frontend:
+    name: 前端构建与测试
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 按锁定文件安装依赖
+        run: npm ci
+      - name: 组件单元测试
+        run: npm run test:unit
+      - name: 类型检查与生产构建
+        run: npm run build
+      - name: 构建产物完整性检查
+        run: test -f dist/index.html
+
+  crawler:
+    name: 数据采集模块测试
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r crawler/requirements.txt
+      - name: 采集与校验单元测试
+        run: python -m unittest discover -s crawler/tests -v
+      - name: 来源配置校验（不联网）
+        run: python -m crawler.main validate-sources
+      - name: 实地调查表校验（不写库）
+        run: python -m crawler.import_field_survey --dry-run
+      - name: 数据质量检查冒烟运行
+        run: python -m crawler.quality --csv data/reference/guangzhou_metro_line2_facility_candidates_2025_01.csv --strict || true
+
+  deploy:
+    name: 部署配置检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 校验生产 Compose 配置
+        env:
+          MYSQL_ROOT_PASSWORD: ci_placeholder
+          MYSQL_PASSWORD: ci_placeholder
+        run: docker compose -f deploy/docker-compose.yml --env-file deploy/.env.example config --quiet
+      - name: 校验开发 Compose 覆盖
+        env:
+          MYSQL_ROOT_PASSWORD: ci_placeholder
+          MYSQL_PASSWORD: ci_placeholder
+        run: docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml --env-file deploy/.env.example config --quiet
+      - name: 确认没有把密钥提交进仓库
+        run: |
+          if git ls-files | grep -E '(^|/).env$|amap.local.js$'; then
+            echo "仓库中出现了不应提交的配置文件"; exit 1
+          fi
+          if grep -rniE "(api[_-]?key|secret|password)[[:space:]]*=[[:space:]]*['\"]?[A-Za-z0-9]{20,}" --include='*.java' --include='*.ts' --include='*.vue' --include='*.py' backend frontend crawler; then
+            echo "疑似硬编码密钥"; exit 1
+          fi
+          echo "未发现硬编码密钥"

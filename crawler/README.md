@@ -122,3 +122,41 @@ python -m crawler.collect_osm_line2_candidates --fetch --apply --i-understand-od
 ```
 
 注意：OSM数据是社区众包POI，并不保证完整或准确，也不能证明是地铁站内部厕所。所有记录会进入 `crawl_raw_record` 原始候选区；必须人工核实后才可用于产品。遵守ODbL署名/共享义务；不得把OSM记录的坐标未经坐标系处理直接用于高德地图。
+
+## 10. 实地调查表入库（V0.5）
+
+模板：data/import_template/field_survey_template.csv。
+必填列只有 7 项：survey_code、station_code、facility_name、facility_type、location_desc、verifier、verified_date。
+其余能填就填，不知道就留空——留空表示未核实，不允许填"无"。
+
+从项目根目录执行：
+
+    python -m crawler.import_field_survey --dry-run
+    python -m crawler.import_field_survey --apply
+
+校验内容包含：站点编号是否属于 2 号线、设施类型是否属于厕所范围（AED 等会被拒绝）、
+核实人核实日期、三态字段取值、坐标是否在广州范围、经纬度是否填反、
+坐标系与坐标来源是否写明（非 GCJ02 会提醒先转换）、route_steps 是否为至少两步的 JSON 数组。
+
+--apply 只会写入 DRAFT 设施草稿、导航目标和路线草稿，并在 crawl_task_log 留一条任务记录。
+库里已存在相同 facility_code 时跳过并提示，不会覆盖已发布数据。
+草稿和导航目标仍需管理后台确认后才对乘客可见。
+
+## 11. 数据质量检查（V0.5）
+
+    python -m crawler.quality --csv data/import_template/field_survey_template.csv
+    python -m crawler.quality --database --json logs/quality.json --strict
+
+检查项：重复记录（同站同名同层、坐标距离小于 30 米）、坐标越界与经纬度颠倒、
+坐标系缺失或非 GCJ02、来源缺失、已核实但没有核实时间、核实超过 180 天、
+未核实记录把母婴室或无障碍写成"无"、同一设施跨记录取值冲突。
+
+检查器只输出问题清单，不会自动修改或删除数据。
+
+## 12. 测试
+
+    python -m unittest discover -s crawler/tests
+
+共 43 项，覆盖分段器、官方 PDF 抓取、候选导入、OSM 查询构造、参考 CSV 导入、
+实地调查校验和数据质量检查。crawler/tests/__init__.py 已补齐，
+带 -t crawler 的调用方式同样可用。
