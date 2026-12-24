@@ -276,7 +276,7 @@ onBeforeUnmount(() => { if (stationRequest) stationRequest.cancel() })
 
           <section class="panel map-panel">
             <div class="section-heading"><div><h2>地图位置</h2><p>仅显示已核实的导航目标</p></div></div>
-            <ToiletMap :facilities="facilities" />
+            <ToiletMap :facilities="facilities" :selected-station="selectedStation" />
           </section>
 
           <section v-if="selectedStationId" class="panel">
