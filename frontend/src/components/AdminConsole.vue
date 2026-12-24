@@ -27,10 +27,11 @@ const approveNote = reactive<Record<number, string>>({})
 const facilities = ref<Array<Record<string, unknown>>>([])
 const facilityId = ref<number | string>('')
 const routes = ref<Array<Record<string, unknown>>>([])
-const routeForm = reactive({ facilityId: '', routeName: '', startPointDesc: '', routeType: 'IN_STATION' })
+const routeForm = reactive({ routeName: '', startPointDesc: '', routeType: 'IN_STATION' })
 const stepForm = reactive({ instruction: '', direction: 'STRAIGHT', landmark: '', floorDesc: '', mediaAssetId: '' })
 const photos = ref<Array<Record<string, unknown>>>([])
-const photoTarget = reactive({ facilityId: '', routeId: '' })
+const photoTarget = reactive({ routeId: '' })
+const previewPhoto = ref('')
 const photoFile = ref<File | null>(null)
 const privacyNote = reactive<Record<number, string>>({})
 const sources = ref<Array<Record<string, unknown>>>([])
@@ -185,19 +186,36 @@ async function submitChangeRequest() {
   }
 }
 
+function previewUrl(assetId: number) {
+  return '/api/v1/admin/media/' + assetId + '/preview'
+}
+
+function pickPhoto(event: Event) {
+  const input = event.target as HTMLInputElement
+  photoFile.value = input.files && input.files.length ? input.files[0] : null
+  listFacilityError.value = ''
+}
+
 async function loadRoutes() {
-  if (!facilityId.value) return
+  if (!facilityId.value) {
+    routes.value = []
+    photos.value = []
+    return
+  }
   routes.value = await listRoutes(Number(facilityId.value))
   photos.value = await listPhotos({ facilityId: Number(facilityId.value) })
 }
 
 async function submitRoute() {
+  if (!facilityId.value) {
+    listFacilityError.value = '请先在上方选择设施。'
+    return
+  }
   try {
-    await createRoute(Number(routeForm.facilityId), {
+    await createRoute(Number(facilityId.value), {
       routeName: routeForm.routeName, routeType: routeForm.routeType, startPointDesc: routeForm.startPointDesc,
     })
     await refreshNotice('路线草稿已创建。')
-    facilityId.value = routeForm.facilityId
     await loadRoutes()
   } catch (cause) {
     listFacilityError.value = adminErrorMessage(cause, '创建路线失败。')
@@ -244,7 +262,7 @@ async function submitPhoto() {
   }
   try {
     const result = await uploadPhoto(photoFile.value, {
-      facilityId: photoTarget.facilityId ? Number(photoTarget.facilityId) : undefined,
+      facilityId: facilityId.value ? Number(facilityId.value) : undefined,
       routeId: photoTarget.routeId ? Number(photoTarget.routeId) : undefined,
       sourceNote: '后台上传',
     })
@@ -443,64 +461,83 @@ onMounted(async () => {
       <div v-else-if="tab === 'routes'" class="admin-card">
         <h3>站内路线与照片</h3>
         <div class="inline-form">
-          <input v-model="facilityId" placeholder="设施编号" />
-          <button class="secondary-button" @click="loadRoutes">载入路线和照片</button>
+          <select v-model="facilityId" @change="loadRoutes">
+            <option value="">选择要维护的设施</option>
+            <option v-for="item in facilities" :key="String(item.id)" :value="String(item.id)">
+              {{ item.stationName }} · {{ item.facilityName }}（{{ item.status }} · #{{ item.id }}）
+            </option>
+          </select>
+          <button class="secondary-button" @click="loadRoutes">刷新</button>
         </div>
         <p v-if="listFacilityError" class="admin-error">{{ listFacilityError }}</p>
-        <div class="sub-form">
+        <p v-if="!facilities.length" class="muted">库里还没有设施记录。先在“资料审核”建档，或用实地调查表导入草稿。</p>
+
+        <div v-if="facilityId" class="sub-form">
           <h4>新建路线草稿</h4>
           <div class="inline-form">
-            <input v-model="routeForm.facilityId" placeholder="设施编号" />
             <input v-model="routeForm.routeName" placeholder="路线名称，例如 B出入口→站厅厕所" />
-            <input v-model="routeForm.startPointDesc" placeholder="起点说明" />
+            <input v-model="routeForm.startPointDesc" placeholder="起点说明，例如 昌岗站B出入口进闸后" />
             <select v-model="routeForm.routeType"><option value="IN_STATION">站内</option><option value="TO_STATION">到站</option></select>
-            <button class="primary-button" @click="submitRoute">创建</button>
+            <button class="primary-button" @click="submitRoute">创建路线</button>
           </div>
         </div>
+
         <article v-for="route in routes" :key="String(route.id)" class="route-admin">
           <div class="review-meta">
-            <strong>{{ route.routeName }}</strong>
+            <strong>{{ route.routeName }} <span class="route-tag">路线 #{{ route.id }}</span></strong>
             <span>{{ route.routeStatus }}</span>
           </div>
+          <p class="muted">起点：{{ route.startPointDesc }}<span v-if="route.endPointDesc"> · 终点：{{ route.endPointDesc }}</span></p>
           <ol>
             <li v-for="step in (route.steps as Array<Record<string, unknown>>)" :key="String(step.id)">
               {{ step.instruction }}
-              <em v-if="step.mediaAssetId">（照片 {{ step.assetCode }} · {{ step.privacyStatus }}）</em>
-              <em v-else>（无照片）</em>
+              <em v-if="step.mediaAssetId">（照片 {{ step.assetCode }} · 隐私 {{ step.privacyStatus }}）</em>
+              <em v-else>（无照片，仅文字指引）</em>
             </li>
           </ol>
           <div class="inline-form">
-            <span class="route-tag">添加到路线 #{{ route.id }}</span>
             <input v-model="stepForm.instruction" placeholder="步骤说明（必填）" />
             <select v-model="stepForm.direction">
               <option value="STRAIGHT">直行</option><option value="LEFT">左转</option><option value="RIGHT">右转</option>
               <option value="UP">上楼</option><option value="DOWN">下楼</option><option value="ARRIVE">到达</option>
             </select>
-            <input v-model="stepForm.landmark" placeholder="关键地标" />
-            <input v-model="stepForm.floorDesc" placeholder="楼层" />
-            <input v-model="stepForm.mediaAssetId" placeholder="照片编号（可空）" />
+            <input v-model="stepForm.landmark" placeholder="关键地标（可空）" />
+            <input v-model="stepForm.floorDesc" placeholder="楼层（可空）" />
+            <select v-model="stepForm.mediaAssetId">
+              <option value="">不关联照片</option>
+              <option v-for="photo in photos" :key="String(photo.id)" :value="String(photo.id)">
+                {{ photo.assetCode }}（{{ photo.privacyStatus }}）
+              </option>
+            </select>
             <button class="primary-button" @click="submitStep(Number(route.id))">新增步骤</button>
           </div>
           <div class="inline-form">
             <button class="secondary-button" @click="submitPublishRoute(Number(route.id), route.routeStatus === 'PUBLISHED')">
               {{ route.routeStatus === 'PUBLISHED' ? '撤回为草稿' : '发布路线' }}
             </button>
+            <span class="muted">至少 2 步，且不能有未通过隐私审核的照片</span>
           </div>
         </article>
-        <div class="sub-form">
+
+        <div v-if="facilityId" class="sub-form">
           <h4>上传现场照片</h4>
           <div class="inline-form">
-            <input v-model="photoTarget.facilityId" placeholder="设施编号" />
-            <input v-model="photoTarget.routeId" placeholder="路线编号（可空）" />
-            <input type="file" accept="image/jpeg,image/png" @change="photoFile = ($event.target as HTMLInputElement).files?.[0] ?? null" />
-            <button class="primary-button" @click="submitPhoto">上传（自动清理EXIF）</button>
+            <select v-model="photoTarget.routeId">
+              <option value="">暂不关联路线</option>
+              <option v-for="route in routes" :key="String(route.id)" :value="String(route.id)">路线 #{{ route.id }} {{ route.routeName }}</option>
+            </select>
+            <input type="file" accept="image/jpeg,image/png" @change="pickPhoto" />
+            <button class="primary-button" :disabled="!photoFile" @click="submitPhoto">上传（自动清理 EXIF）</button>
           </div>
+          <p class="muted">上传后默认不对外显示，需通过下面的隐私审核才会在乘客端出现。</p>
         </div>
+
         <div v-if="photos.length" class="diff-table">
           <table>
-            <thead><tr><th>编号</th><th>类型</th><th>EXIF</th><th>隐私状态</th><th>处理</th></tr></thead>
+            <thead><tr><th>预览</th><th>编号</th><th>类型</th><th>EXIF</th><th>隐私状态</th><th>处理</th></tr></thead>
             <tbody>
               <tr v-for="photo in photos" :key="String(photo.id)">
+                <td><img class="thumb" :src="previewUrl(Number(photo.id))" :alt="String(photo.assetCode)" @click="previewPhoto = previewUrl(Number(photo.id))" /></td>
                 <td>{{ photo.assetCode }}</td>
                 <td>{{ photo.mediaType }}</td>
                 <td>{{ photo.exifRemoved ? '已清理' : '未清理' }}</td>
@@ -640,6 +677,10 @@ onMounted(async () => {
           </table>
         </div>
       </div>
+      <div v-if="previewPhoto" class="photo-mask" @click="previewPhoto = ''">
+      <img :src="previewPhoto" alt="现场照片大图" />
+      <span>点击任意位置关闭 · 该预览仅登录后台可见，未通过隐私审核不会出现在乘客端</span>
+    </div>
     </template>
   </section>
 </template>

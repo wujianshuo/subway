@@ -192,6 +192,17 @@ public class MediaService {
         }
     }
 
+    /** 后台预览用：不受隐私审核状态限制，只有登录且具备照片权限的管理员能取到。 */
+    public Map<String, Object> findForAdmin(long assetId) {
+        try {
+            return jdbcTemplate.queryForMap("SELECT id, asset_code AS assetCode, file_path AS filePath, "
+                    + "mime_type AS mimeType, privacy_review_status AS privacyStatus, file_hash AS fileHash, "
+                    + "exif_removed AS exifRemoved FROM media_asset WHERE id = ?", assetId);
+        } catch (EmptyResultDataAccessException exception) {
+            return null;
+        }
+    }
+
     public byte[] readContent(String relativePath) {
         try {
             Path root = Paths.get(mediaRoot).toAbsolutePath().normalize();

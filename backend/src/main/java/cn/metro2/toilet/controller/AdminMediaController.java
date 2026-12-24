@@ -4,6 +4,9 @@ import cn.metro2.toilet.security.AdminAccessGuard;
 import cn.metro2.toilet.security.AdminPermission;
 import cn.metro2.toilet.service.AdminAuditService;
 import cn.metro2.toilet.service.MediaService;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -63,6 +66,24 @@ public class AdminMediaController {
         auditService.record("MEDIA_UPLOAD", "MEDIA_ASSET", asset.getId(), "SUCCESS",
                 "code=" + asset.getAssetCode() + "，去重=" + asset.isDeduplicated());
         return result;
+    }
+
+    /** 照片预览。隐私审核必须看图，所以未审核照片也返回，但禁止缓存且仅后台登录可访问。 */
+    @GetMapping("/{assetId}/preview")
+    public ResponseEntity<byte[]> preview(@PathVariable long assetId) {
+        guard.requireAny(AdminPermission.MEDIA_PRIVACY_REVIEW, AdminPermission.MEDIA_UPLOAD);
+        Map<String, Object> asset = mediaService.findForAdmin(assetId);
+        if (asset == null) {
+            return ResponseEntity.notFound().build();
+        }
+        byte[] content = mediaService.readContent(String.valueOf(asset.get("filePath")));
+        MediaType mediaType = "image/png".equals(String.valueOf(asset.get("mimeType")))
+                ? MediaType.IMAGE_PNG : MediaType.IMAGE_JPEG;
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .cacheControl(CacheControl.noStore())
+                .eTag("\"" + String.valueOf(asset.get("fileHash")) + "\"")
+                .body(content);
     }
 
     @GetMapping

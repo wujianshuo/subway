@@ -145,8 +145,10 @@ python -m crawler.import_official_reference --dry-run
 
     powershell -File scripts/env-check.ps1        # 环境检查
     backend\mvnw.cmd -B verify                    # 后端单元与数据库集成测试
+    cd frontend; npm run check:dev              # 开发模式编译检查
     powershell -File scripts/smoke-test.ps1       # 48 项接口冒烟与安全检查
     node scripts/loadtest.mjs --concurrency 100   # 接口压测
+    python scripts/verify_routes_photos.py --password 后台口令   # 路线与照片端到端联调
     python -m unittest discover -s crawler/tests  # 采集与校验测试
 
 执行结果见 docs/18-V0.5-测试记录.md。

@@ -83,3 +83,11 @@ API 只返回经过核实的 target 用于地图导航；站内设施若只有�
 - 未修改初始口令的账号，除登录退出、查询身份、改密外一律 403 PASSWORD_CHANGE_REQUIRED。
 - 频率超限返回 429 并带 Retry-After。
 - 错误统一返回 code 与 message，不返回堆栈。
+
+## V0.5 补充：后台照片预览
+
+- GET /api/v1/admin/media/{assetId}/preview：后台隐私审核用的原图预览。
+  需要登录且具备照片上传或隐私审核权限；未通过审核的照片也能在此看到（否则无法审核），
+  响应为 Cache-Control: no-store，不写日志正文，不对外网开放。
+- 与公开接口 GET /api/v1/media/{assetCode} 的区别：公开接口只输出隐私审核通过的照片，
+  其余一律 404，避免通过枚举编号看到未审核的现场照片。

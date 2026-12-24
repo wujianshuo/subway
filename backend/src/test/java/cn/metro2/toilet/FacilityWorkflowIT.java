@@ -148,6 +148,16 @@ class FacilityWorkflowIT extends BaseWebIT {
         assertEquals("1", jsonNumber(uploaded.getBody(), "exifSegmentsRemoved"));
         Map<String, Object> stored = jdbcTemplate.queryForMap("SELECT file_hash, exif_removed, privacy_review_status "
                 + "FROM media_asset WHERE asset_code = ?", assetCode);
+        // 后台预览接口：未通过隐私审核也能看到图，匿名访问必须被拒绝。
+        ResponseEntity<byte[]> adminPreview = rest.exchange(
+                "/api/v1/admin/media/" + assetId + "/preview",
+                HttpMethod.GET, new HttpEntity<String>(sessionHeadersForPreview()), byte[].class);
+        assertEquals(HttpStatus.OK, adminPreview.getStatusCode());
+        assertTrue(adminPreview.getBody() != null && adminPreview.getBody().length > 0);
+        assertEquals(HttpStatus.UNAUTHORIZED, rest.exchange(
+                "/api/v1/admin/media/" + assetId + "/preview",
+                HttpMethod.GET, HttpEntity.EMPTY, byte[].class).getStatusCode());
+
         Object exif = stored.get("exif_removed");
         assertTrue(Boolean.TRUE.equals(exif)
                 || (exif instanceof Number && ((Number) exif).intValue() == 1),
@@ -211,6 +221,12 @@ class FacilityWorkflowIT extends BaseWebIT {
         assertTrue(detail.contains("\"hasMotherBaby\":null"), "未核实的母婴室应为 null，实际: " + detail);
     }
 
+
+    private org.springframework.http.HttpHeaders sessionHeadersForPreview() {
+        org.springframework.http.HttpHeaders merged = new org.springframework.http.HttpHeaders();
+        merged.putAll(session());
+        return merged;
+    }
     private ResponseEntity<String> uploadJpeg(Long facilityId, Long routeId) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.write(0xFF); out.write(0xD8);
