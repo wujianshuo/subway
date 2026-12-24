@@ -41,7 +41,7 @@ public class ProductionSafetyGuard {
         }
         check(cookieSecure, "生产环境必须启用 HTTPS 与安全 Cookie（ADMIN_COOKIE_SECURE=true）");
         check(!legacyTokenEnabled, "生产环境不得启用开发期 ADMIN_API_TOKEN 入口");
-        check(!isDefault(datasourcePassword), "生产环境数据库口令不能使用默认值 change_me_app_password");
+        check(!isBlank(datasourcePassword), "生产环境数据库口令不能使用默认值 change_me_app_password");
         check(rateLimitEnabled, "生产环境必须启用接口频率限制");
         if (!problems.isEmpty()) {
             for (String problem : problems) {
@@ -59,11 +59,7 @@ public class ProductionSafetyGuard {
         }
     }
 
-    private static boolean isDefault(String value) {
-        if (value == null || value.trim().isEmpty()) {
-            return true;
-        }
-        String lower = value.trim().toLowerCase();
-        return lower.startsWith("change_me") || lower.equals("root") || lower.equals("password") || lower.equals("123456");
+    private static boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 }

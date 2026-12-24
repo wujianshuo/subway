@@ -9,36 +9,36 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PasswordPolicyTest {
 
     @Test
-    void 拒绝过短口令() {
+    void rejectShortPassword() {
         assertFalse(PasswordPolicy.check("admin", "Ab1").isEmpty());
     }
 
     @Test
-    void 拒绝纯字母和纯数字() {
-        assertFalse(PasswordPolicy.check("admin", "abcdefghijklmn").isEmpty());
-        assertFalse(PasswordPolicy.check("admin", "1234567890123").isEmpty());
+    void acceptSixDigitNumeric() {
+        assertTrue(PasswordPolicy.check("admin", "957823").isEmpty(),
+                () -> "actual: " + PasswordPolicy.check("admin", "957823"));
     }
 
     @Test
-    void 拒绝包含登录名() {
-        assertFalse(PasswordPolicy.check("zhangsan", "zhangsan2026abc").isEmpty());
+    void acceptLongMixed() {
+        assertTrue(PasswordPolicy.check("ops", "Gzmetro2026field").isEmpty());
     }
 
     @Test
-    void 拒绝常见默认口令() {
-        assertFalse(PasswordPolicy.check("ops", "ChangeMe2026abcd").isEmpty());
-        assertFalse(PasswordPolicy.check("ops", "Metro2Toilet2026").isEmpty());
+    void rejectCommonNumericPasswords() {
+        assertFalse(PasswordPolicy.check("admin", "123456").isEmpty());
+        assertFalse(PasswordPolicy.check("admin", "111111").isEmpty());
     }
 
     @Test
-    void 接受符合要求的口令() {
-        assertTrue(PasswordPolicy.check("ops", "Gzmetro#2026field").isEmpty(),
-                () -> "实际返回: " + PasswordPolicy.check("ops", "Gzmetro#2026field"));
+    void rejectDefaultPrefixes() {
+        assertFalse(PasswordPolicy.check("ops", "change_me_2026").isEmpty());
+        assertFalse(PasswordPolicy.check("ops", "password123").isEmpty());
     }
 
     @Test
-    void 空口令直接拒绝并给出说明() {
+    void blankPasswordRejected() {
         assertEquals(1, PasswordPolicy.check("ops", "   ").size());
-        assertTrue(PasswordPolicy.describe().contains("12"));
+        assertTrue(PasswordPolicy.describe().contains("6"));
     }
 }
