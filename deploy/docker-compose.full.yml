@@ -38,7 +38,7 @@ services:
       DB_USERNAME: ${MYSQL_USER:-metro2_app}
       DB_PASSWORD: ${MYSQL_PASSWORD:-change_me_app_password}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-957823}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change_me_admin_password}
       ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-}
       STATIC_DIR: /static-frontend
       UPLOAD_DIR: /app/data
