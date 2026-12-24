@@ -205,3 +205,23 @@ Get-Content .\database\init\004_fragment_review_workflow.sql | docker exec -i me
 ### Windows PowerShell：导入 V0.4 历史候选
 
 在项目根目录执行 `Set-ExecutionPolicy -Scope Process Bypass`，再执行 `.\scripts\import_v040_candidates.ps1`。脚本会提示输入 MySQL 密码、运行迁移005、预览并要求确认后导入历史候选。具体说明见 `docs/13-V0.4-官方资料候选采集与导入.md`。
+## Docker 一键部署（推荐）
+
+仓库根目录提供 `Dockerfile`（后端）、`Dockerfile.frontend`（前端+nginx）、`deploy/docker-compose.full.yml`（MySQL + 后端 + 前端 全套）。
+
+```powershell
+# 首次启动（构建 + 运行）
+docker compose --env-file deploy/.env -f deploy/docker-compose.full.yml up -d --build
+
+# 前端注入高德 JS Key（Key 不入仓库，写在 deploy/.env）
+# 在 deploy/.env 加两行：
+#   VITE_AMAP_WEB_KEY=你的JSKey
+#   VITE_AMAP_SECURITY_CODE=你的安全密钥
+# 然后重建前端：
+docker compose --env-file deploy/.env -f deploy/docker-compose.full.yml build frontend
+docker compose --env-file deploy/.env -f deploy/docker-compose.full.yml up -d frontend
+```
+
+端口：前端 8081（可用 deploy/.env 里 FRONTEND_PORT 覆盖）、后端 8080、MySQL 3307。
+手机与电脑同网访问 `http://电脑IP:8081/`。
+

@@ -21,6 +21,25 @@ management:
     health:
       show-details: never
 app:
+  static-dir: ${STATIC_DIR:}
+  upload-dir: ${UPLOAD_DIR:}
+  ai:
+    api-key: ${AI_GUIDANCE_API_KEY:}
+    endpoint: ${AI_GUIDANCE_ENDPOINT:https://api.openai.com/v1/chat/completions}
+    model: ${AI_GUIDANCE_MODEL:gpt-4o-mini}
   admin-token: ${ADMIN_API_TOKEN:}
+  admin-username: ${ADMIN_USERNAME:}
+  admin-password: ${ADMIN_PASSWORD:}
+  admin-session-hours: ${ADMIN_SESSION_HOURS:8}
   data-status:
-    display-unverified: false
+    display-unverified: ${DISPLAY_UNVERIFIED:false}
+  images:
+    commons-api: ${COMMONS_API:https://commons.wikimedia.org/w/api.php}
+    proxy-host: ${IMAGE_PROXY_HOST:}
+    proxy-port: ${IMAGE_PROXY_PORT:0}
+  amap:
+    web-service-key: ${AMAP_WEB_SERVICE_KEY:}
+    base-url: ${AMAP_BASE_URL:https://restapi.amap.com}
+    city: ${AMAP_CITY:广州}
+    timeout-millis: ${AMAP_TIMEOUT_MILLIS:8000}
+    toilet-types: ${AMAP_TOILET_TYPES:200300|060100}

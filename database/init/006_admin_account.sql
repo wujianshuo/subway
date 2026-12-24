@@ -1,0 +1,17 @@
+USE metro2_toilet;
+
+-- 后台管理员账号；数据库只保存 BCrypt 哈希，不保存明文密码。
+-- 首次启动时后端按 ADMIN_USERNAME / ADMIN_PASSWORD 环境变量自动创建账号（账号已存在则保留原密码，不会覆盖）。
+CREATE TABLE IF NOT EXISTS admin_user (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  username VARCHAR(64) NOT NULL UNIQUE,
+  password_hash VARCHAR(100) NOT NULL,
+  display_name VARCHAR(100) NULL,
+  role VARCHAR(40) NOT NULL DEFAULT 'REVIEWER',
+  status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE',
+  failed_attempts INT NOT NULL DEFAULT 0,
+  locked_until DATETIME NULL,
+  last_login_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

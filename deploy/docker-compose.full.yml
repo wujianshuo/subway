@@ -1,0 +1,69 @@
+# 完整环境：MySQL + 后端 + 前端（手机/外网访问用 frontend 的 80 端口）
+# 用法：docker compose --env-file deploy/.env -f deploy/docker-compose.full.yml up -d --build
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: metro2-toilet-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change_me_root_password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-metro2_toilet}
+      MYSQL_USER: ${MYSQL_USER:-metro2_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change_me_app_password}
+      TZ: Asia/Shanghai
+    ports:
+      - "3307:3306"
+    volumes:
+      - metro2_mysql_data:/var/lib/mysql
+      - ../database/init:/docker-entrypoint-initdb.d:ro
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: metro2-toilet-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-metro2_toilet}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+      DB_USERNAME: ${MYSQL_USER:-metro2_app}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-change_me_app_password}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-957823}
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-}
+      STATIC_DIR: /static-frontend
+      UPLOAD_DIR: /app/data
+      AMAP_WEB_SERVICE_KEY: ${AMAP_WEB_SERVICE_KEY:-}
+      DISPLAY_UNVERIFIED: ${DISPLAY_UNVERIFIED:-false}
+    volumes:
+      - ../frontend/dist:/static-frontend:ro
+      - metro2_uploads:/app/data
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: Dockerfile.frontend
+      args:
+        VITE_AMAP_WEB_KEY: ${VITE_AMAP_WEB_KEY:-}
+        VITE_AMAP_SECURITY_CODE: ${VITE_AMAP_SECURITY_CODE:-}
+    container_name: metro2-toilet-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-8081}:80"
+
+volumes:
+  metro2_mysql_data:
+  metro2_uploads:

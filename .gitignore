@@ -16,3 +16,5 @@ data/source_snapshots/*.pdf
 data/source_snapshots/*.pdf.part
 data/source_snapshots/*.meta.json
 data/source_snapshots/*.txt
+# 后台上传的厕所照片属于运行数据，不入库提交
+data/uploads/

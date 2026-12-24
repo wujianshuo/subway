@@ -1,0 +1,231 @@
+package cn.metro2.toilet.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import java.io.InputStream;
+import java.math.BigDecimal;
+import java.net.URI;
+import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 高德 Web 服务客户端。
+ *
+ * <p>数据边界：站点坐标经地理编码后写入 metro_station 并标记为待核实；
+ * 周边厕所 POI 只做请求时透传展示，不写入设施表，避免把高德结果当成完整数据集。
+ * 需要的是「Web服务」类型的 Key，JS API 的 Key 调 restapi 会返回 USERKEY_PLAT_NOMATCH。
+ */
+@Service
+public class AmapWebServiceClient {
+    private static final Logger log = LoggerFactory.getLogger(AmapWebServiceClient.class);
+    /** 高德 POI 分类：150500 地铁站。 */
+    private static final String TYPE_METRO_STATION = "150500";
+    /** 检索类目：2003 公共厕所，0601 商场/购物中心（室内厕所需进场确认）。可用 app.amap.toilet-types 覆盖。 */
+    private static final String DEFAULT_TOILET_TYPES = "200300|060100";
+
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final String key;
+    private final String baseUrl;
+    private final String city;
+    private final int timeoutMillis;
+    private final String toiletTypes;
+    private volatile String lastError;
+
+    public AmapWebServiceClient(
+            @Value("${app.amap.web-service-key:}") String key,
+            @Value("${app.amap.base-url:https://restapi.amap.com}") String baseUrl,
+            @Value("${app.amap.city:广州}") String city,
+            @Value("${app.amap.timeout-millis:8000}") int timeoutMillis,
+            @Value("${app.amap.toilet-types:" + DEFAULT_TOILET_TYPES + "}") String toiletTypes) {
+        this.key = key == null ? "" : key.trim();
+        this.baseUrl = baseUrl == null || baseUrl.trim().isEmpty() ? "https://restapi.amap.com" : baseUrl.trim();
+        this.city = city == null || city.trim().isEmpty() ? "广州" : city.trim();
+        this.timeoutMillis = timeoutMillis <= 0 ? 8000 : timeoutMillis;
+        this.toiletTypes = toiletTypes == null || toiletTypes.trim().isEmpty()
+                ? DEFAULT_TOILET_TYPES : toiletTypes.trim();
+    }
+
+    public boolean isConfigured() {
+        return !key.isEmpty();
+    }
+
+    /** 最近一次调用失败的原因，例如 Key 类型不匹配。 */
+    public String getLastError() {
+        return lastError;
+    }
+
+    /** 站点坐标解析结果，坐标系固定为 GCJ02。 */
+    public static class GeoPoint {
+        public final BigDecimal longitude;
+        public final BigDecimal latitude;
+        public final String matchedName;
+        public final String formattedAddress;
+
+        GeoPoint(BigDecimal longitude, BigDecimal latitude, String matchedName, String formattedAddress) {
+            this.longitude = longitude;
+            this.latitude = latitude;
+            this.matchedName = matchedName;
+            this.formattedAddress = formattedAddress;
+        }
+    }
+
+    /** 用地铁站 POI 检索取站点坐标；比纯地理编码更贴合实际出入口位置。 */
+    public GeoPoint resolveStation(String stationName) {
+        JsonNode pois = request("/v5/place/text", stationName + "地铁站", TYPE_METRO_STATION, null, null, "10");
+        for (JsonNode poi : pois) {
+            GeoPoint point = toPoint(poi, stationName);
+            if (point != null) {
+                return point;
+            }
+        }
+        JsonNode fallback = request("/v5/place/text", "广州地铁" + stationName + "站", null, null, null, "10");
+        for (JsonNode poi : fallback) {
+            GeoPoint point = toPoint(poi, stationName);
+            if (point != null) {
+                return point;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 以站点坐标为圆心检索周边厕所。
+     *
+     * @param radiusMeters 检索半径，调用方负责限制上限
+     */
+    public List<Map<String, Object>> searchNearbyToilets(BigDecimal longitude, BigDecimal latitude, int radiusMeters, int limit) {
+        this.lastError = null;
+        String location = longitude.toPlainString() + "," + latitude.toPlainString();
+        JsonNode pois = request("/v5/place/around", toiletTypes, null, location, String.valueOf(radiusMeters),
+                String.valueOf(Math.max(1, Math.min(limit, 25))));
+        List<Map<String, Object>> results = new ArrayList<Map<String, Object>>();
+        for (JsonNode poi : pois) {
+            String rawLocation = poi.path("location").asText("");
+            String[] parts = rawLocation.split(",");
+            if (parts.length != 2) {
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<String, Object>();
+            item.put("amapId", text(poi, "id"));
+            item.put("name", text(poi, "name"));
+            item.put("address", text(poi, "address"));
+            item.put("location", rawLocation);
+            item.put("longitude", parts[0].trim());
+            item.put("latitude", parts[1].trim());
+            item.put("distanceMeters", text(poi, "distance"));
+            item.put("typeCode", text(poi, "typecode"));
+            item.put("typeName", text(poi, "type"));
+            item.put("tel", text(poi, "tel"));
+            item.put("coordinateSystem", "GCJ02");
+            item.put("poiKind", classify(text(poi, "typecode")));
+            item.put("dataSource", "AMAP_POI");
+            item.put("verified", false);
+            item.put("navigationEligible", true);
+            results.add(item);
+        }
+        return results;
+    }
+
+    /** 按高德类目编码归类，前端据此区分「市政公厕」和「商场内厕所」。 */
+    private static String classify(String typeCode) {
+        if (typeCode == null) {
+            return "OTHER";
+        }
+        if (typeCode.startsWith("2003")) {
+            return "PUBLIC_TOILET";
+        }
+        if (typeCode.startsWith("0601")) {
+            return "BUILDING_TOILET";
+        }
+        return "OTHER";
+    }
+
+    private String text(JsonNode node, String field) {
+        String value = node.path(field).asText("");
+        if ("[]".equals(value)) {
+            return "";
+        }
+        return value;
+    }
+
+    private GeoPoint toPoint(JsonNode poi, String stationName) {
+        String rawLocation = poi.path("location").asText("");
+        String[] parts = rawLocation.split(",");
+        if (parts.length != 2) {
+            return null;
+        }
+        try {
+            return new GeoPoint(new BigDecimal(parts[0].trim()), new BigDecimal(parts[1].trim()),
+                    poi.path("name").asText(stationName), poi.path("address").asText(""));
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private JsonNode request(String path, String keywordsOrType, String types, String location, String radius, String pageSize) {
+        if (!isConfigured()) {
+            log.warn("未配置 app.amap.web-service-key，跳过高德 Web 服务调用。");
+            return mapper.createArrayNode();
+        }
+        UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(baseUrl + path)
+                .queryParam("key", key)
+                .queryParam("city", city)
+                .queryParam("citylimit", "true")
+                .queryParam("page_size", pageSize)
+                .queryParam("show_fields", "business");
+        if ("/v5/place/around".equals(path)) {
+            builder.queryParam("types", keywordsOrType)
+                    .queryParam("location", location)
+                    .queryParam("radius", radius)
+                    .queryParam("sortrule", "distance");
+        } else {
+            builder.queryParam("keywords", keywordsOrType);
+            if (types != null) {
+                builder.queryParam("types", types);
+            }
+        }
+        URI uri = builder.build().encode().toUri();
+        try {
+            URLConnection connection = uri.toURL().openConnection();
+            connection.setConnectTimeout(timeoutMillis);
+            connection.setReadTimeout(timeoutMillis);
+            InputStream stream = connection.getInputStream();
+            try {
+                JsonNode root = mapper.readTree(new String(readAll(stream), StandardCharsets.UTF_8));
+                if (!"1".equals(root.path("status").asText())) {
+                    String info = root.path("info").asText("");
+                    this.lastError = info + "（infocode " + root.path("infocode").asText("") + "）";
+                    log.error("高德 Web 服务返回异常 status={} infocode={} info={} path={}",
+                            root.path("status").asText(), root.path("infocode").asText(), info, path);
+                    return mapper.createArrayNode();
+                }
+                return root.path("pois");
+            } finally {
+                stream.close();
+            }
+        } catch (Exception ex) {
+            log.error("调用高德 Web 服务失败 path={}：{}", path, ex.getMessage());
+            throw new IllegalStateException("高德 Web 服务调用失败：" + ex.getMessage(), ex);
+        }
+    }
+
+    private byte[] readAll(InputStream stream) throws java.io.IOException {
+        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+        int read;
+        while ((read = stream.read(chunk)) != -1) {
+            buffer.write(chunk, 0, read);
+        }
+        return buffer.toByteArray();
+    }
+}
