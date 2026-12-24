@@ -36,6 +36,27 @@ const photoFile = ref<File | null>(null)
 const privacyNote = reactive<Record<number, string>>({})
 const sources = ref<Array<Record<string, unknown>>>([])
 const sourceDraft = reactive<Record<string, string | boolean>>({})
+const auditFilter = reactive({ username: '', action: '' })
+const auditTotal = ref(0)
+const auditActions = ['ADMIN_LOGIN', 'ADMIN_LOGOUT', 'ADMIN_ACCOUNT_CREATE', 'ADMIN_ACCOUNT_UPDATE',
+  'ADMIN_PASSWORD_RESET', 'ADMIN_PASSWORD_CHANGE', 'FRAGMENT_DECISION', 'FRAGMENT_SPLIT',
+  'FACILITY_PUBLISH', 'FACILITY_CHANGE_REQUEST', 'FACILITY_CHANGE_APPROVE', 'FACILITY_CHANGE_REJECT',
+  'DATA_SOURCE_UPDATE', 'DATA_SOURCE_LICENSE_REVIEW', 'ROUTE_CREATE', 'ROUTE_STEP_ADD',
+  'ROUTE_PUBLISH', 'MEDIA_UPLOAD', 'MEDIA_PRIVACY_REVIEW', 'FEEDBACK_DECISION', 'ACCESS_DENIED']
+
+/** 点行后把该来源的当前值回填到表单，避免上次编辑残留被误存到另一个来源。 */
+function selectSource(item: Record<string, unknown>) {
+  sourceDraft.sourceId = String(item.id)
+  sourceDraft.permissionStatus = String(item.permissionStatus || '')
+  sourceDraft.displayAllowed = String(item.displayAllowed || '')
+  sourceDraft.redistributionAllowed = String(item.redistributionAllowed || '')
+  sourceDraft.autoCollectAllowed = String(item.autoCollectAllowed || '')
+  sourceDraft.enabled = item.enabled ? 'true' : 'false'
+  sourceDraft.attributionRequirement = String(item.attributionRequirement || '')
+  sourceDraft.licenseReviewEvidence = String(item.licenseReviewEvidence || '')
+  sourceDraft.notes = String(item.notes || '')
+  authError.value = ''
+}
 const feedback = ref<Array<Record<string, unknown>>>([])
 const feedbackDecision = reactive<Record<number, { decision: string; note: string }>>({})
 const accounts = ref<Array<Record<string, unknown>>>([])
@@ -120,7 +141,7 @@ async function openTab(key: TabKey) {
     if (key === 'feedback') feedback.value = (await listFeedback('PENDING')).items
     if (key === 'accounts') {
       accounts.value = await listAccounts()
-      auditLogs.value = (await listAuditLogs({ size: 30 })).items
+      await loadAuditLogs()
     }
   } catch (cause) {
     authError.value = adminErrorMessage(cause, '该模块加载失败，可能是当前角色没有权限。')
@@ -284,6 +305,7 @@ async function submitPrivacy(assetId: number, decision: string) {
 }
 
 async function submitSource() {
+  authError.value = ''
   try {
     const payload: Record<string, unknown> = {}
     Object.entries(sourceDraft).forEach(([key, value]) => {
@@ -295,6 +317,7 @@ async function submitSource() {
       authError.value = '请先在表格中选择要维护的来源。'
       return
     }
+    if (payload.enabled !== undefined) payload.enabled = payload.enabled === 'true'
     await updateDataSource(sourceId, payload)
     await refreshNotice('来源许可信息已更新，核验人已记录为当前登录账号。')
     sources.value = await listDataSources()
@@ -304,6 +327,14 @@ async function submitSource() {
 }
 
 async function submitSourceReview() {
+  if (!sourceDraft.sourceId) {
+    authError.value = '请先点击表格行选择来源。'
+    return
+  }
+  if (!String(sourceDraft.licenseReviewEvidence || '').trim()) {
+    authError.value = '请在“核验依据”里填写网址、文件名或日期后再记录核验。'
+    return
+  }
   try {
     await reviewDataSource(Number(sourceDraft.sourceId), String(sourceDraft.licenseReviewEvidence || ''))
     await refreshNotice('许可核验已记录。')
@@ -335,6 +366,21 @@ async function submitAccount() {
     accounts.value = await listAccounts()
   } catch (cause) {
     authError.value = adminErrorMessage(cause, '创建账号失败。')
+  }
+}
+
+async function loadAuditLogs() {
+  try {
+    const page = await listAuditLogs({
+      username: auditFilter.username.trim() || undefined,
+      action: auditFilter.action || undefined,
+      size: 30,
+    })
+    auditLogs.value = page.items
+    auditTotal.value = page.total
+    authError.value = ''
+  } catch (cause) {
+    authError.value = adminErrorMessage(cause, '日志加载失败。')
   }
 }
 
@@ -559,7 +605,7 @@ onMounted(async () => {
           <table>
             <thead><tr><th>来源</th><th>许可状态</th><th>展示</th><th>再分发</th><th>自动采集</th><th>启用</th><th>核验人</th></tr></thead>
             <tbody>
-              <tr v-for="item in sources" :key="String(item.id)" @click="sourceDraft.sourceId = String(item.id)">
+              <tr v-for="item in sources" :key="String(item.id)" :class="{ picked: sourceDraft.sourceId === String(item.id) }" @click="selectSource(item)">
                 <td>{{ item.sourceName }}</td>
                 <td>{{ item.permissionStatus }}</td>
                 <td>{{ item.displayAllowed }}</td>
@@ -598,6 +644,11 @@ onMounted(async () => {
             <select v-model="sourceDraft.autoCollectAllowed">
               <option value="">不修改</option><option value="NOT_ALLOWED">NOT_ALLOWED</option>
               <option value="ALLOWED">ALLOWED</option><option value="UNKNOWN">UNKNOWN</option>
+            </select>
+          </label>
+          <label class="admin-field"><span>是否启用采集</span>
+            <select v-model="sourceDraft.enabled">
+              <option value="">不修改</option><option value="true">启用</option><option value="false">停用</option>
             </select>
           </label>
           <label class="admin-field full-width"><span>署名要求</span><input v-model="sourceDraft.attributionRequirement" /></label>
@@ -664,7 +715,16 @@ onMounted(async () => {
             </tbody>
           </table>
         </div>
-        <h3>操作日志（最近30条）</h3>
+        <h3>操作日志</h3>
+        <div class="inline-form">
+          <input v-model="auditFilter.username" placeholder="按操作人筛选" />
+          <select v-model="auditFilter.action">
+            <option value="">全部动作</option>
+            <option v-for="a in auditActions" :key="a" :value="a">{{ a }}</option>
+          </select>
+          <button class="secondary-button" @click="loadAuditLogs">查询</button>
+          <span class="muted">共 {{ auditTotal }} 条，显示最近 {{ auditLogs.length }} 条</span>
+        </div>
         <div class="diff-table">
           <table>
             <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>结果</th><th>说明</th></tr></thead>
