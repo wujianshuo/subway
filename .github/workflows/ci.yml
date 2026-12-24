@@ -77,6 +77,8 @@ jobs:
         run: npm ci
       - name: 组件单元测试
         run: npm run test:unit
+      - name: 开发模式编译检查
+        run: npm run check:dev
       - name: 类型检查与生产构建
         run: npm run build
       - name: 构建产物完整性检查

@@ -28,7 +28,7 @@ const facilities = ref<Array<Record<string, unknown>>>([])
 const facilityId = ref<number | string>('')
 const routes = ref<Array<Record<string, unknown>>>([])
 const routeForm = reactive({ facilityId: '', routeName: '', startPointDesc: '', routeType: 'IN_STATION' })
-const stepForm = reactive({ routeId: '', instruction: '', direction: 'STRAIGHT', landmark: '', floorDesc: '', mediaAssetId: '' })
+const stepForm = reactive({ instruction: '', direction: 'STRAIGHT', landmark: '', floorDesc: '', mediaAssetId: '' })
 const photos = ref<Array<Record<string, unknown>>>([])
 const photoTarget = reactive({ facilityId: '', routeId: '' })
 const photoFile = ref<File | null>(null)
@@ -204,15 +204,23 @@ async function submitRoute() {
   }
 }
 
-async function submitStep() {
+async function submitStep(routeId: number) {
+  if (!stepForm.instruction.trim()) {
+    listFacilityError.value = '请先填写该步骤的说明。'
+    return
+  }
+  listFacilityError.value = ''
   try {
-    await addStep(Number(stepForm.routeId), {
+    await addStep(routeId, {
       instruction: stepForm.instruction,
       direction: stepForm.direction,
       landmark: stepForm.landmark || null,
       floorDesc: stepForm.floorDesc || null,
       mediaAssetId: stepForm.mediaAssetId ? Number(stepForm.mediaAssetId) : null,
     })
+    stepForm.instruction = ''
+    stepForm.landmark = ''
+    stepForm.floorDesc = ''
     await loadRoutes()
   } catch (cause) {
     listFacilityError.value = adminErrorMessage(cause, '新增步骤失败。')
@@ -462,7 +470,7 @@ onMounted(async () => {
             </li>
           </ol>
           <div class="inline-form">
-            <input v-model="stepForm.routeId" :value="String(route.id)" placeholder="步骤所属路线" />
+            <span class="route-tag">添加到路线 #{{ route.id }}</span>
             <input v-model="stepForm.instruction" placeholder="步骤说明（必填）" />
             <select v-model="stepForm.direction">
               <option value="STRAIGHT">直行</option><option value="LEFT">左转</option><option value="RIGHT">右转</option>
@@ -471,7 +479,7 @@ onMounted(async () => {
             <input v-model="stepForm.landmark" placeholder="关键地标" />
             <input v-model="stepForm.floorDesc" placeholder="楼层" />
             <input v-model="stepForm.mediaAssetId" placeholder="照片编号（可空）" />
-            <button class="primary-button" @click="submitStep">新增步骤</button>
+            <button class="primary-button" @click="submitStep(Number(route.id))">新增步骤</button>
           </div>
           <div class="inline-form">
             <button class="secondary-button" @click="submitPublishRoute(Number(route.id), route.routeStatus === 'PUBLISHED')">
