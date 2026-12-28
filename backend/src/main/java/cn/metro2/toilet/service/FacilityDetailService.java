@@ -33,7 +33,8 @@ public class FacilityDetailService {
         List<Map<String, Object>> targets = jdbcTemplate.queryForList(
                 "SELECT id, target_type AS targetType, target_name AS targetName, longitude, latitude, "
                         + "coordinate_system AS coordinateSystem, precision_level AS precisionLevel, verified, "
-                        + "verification_note AS verificationNote FROM facility_navigation_target "
+                        + "verification_note AS verificationNote, nav_eligibility AS navEligibility "
+                        + "FROM facility_navigation_target "
                         + "WHERE facility_id = ? AND verified = 1 ORDER BY id", facilityId);
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("id", facility.get("id"));
@@ -63,9 +64,22 @@ public class FacilityDetailService {
         result.put("sourceName", facility.get("source_name"));
         result.put("navTargetNote", facility.get("nav_target_note"));
         result.put("navigationTargets", targets);
-        Map<String, Object> primary = targets.isEmpty() ? null : targets.get(0);
-        result.put("navigationMode", primary == null ? "NO_VERIFIED_TARGET" : primary.get("target_type"));
-        result.put("navigationReady", primary != null);
+        Map<String, Object> primary = null;
+        for (Map<String, Object> candidate : targets) {
+            // 只有现场核实过的入口才算可精准导航；地图参考点和建筑线索不能作为本系统的核实目标。
+            if ("VERIFIED_ENTRANCE".equals(String.valueOf(candidate.get("navEligibility")))) {
+                primary = candidate;
+                break;
+            }
+        }
+        result.put("navigationTargets", primary == null ? new ArrayList<Map<String, Object>>() : targets);
+        result.put("navigationMode", primary == null
+                ? (targets.isEmpty() ? "NO_VERIFIED_TARGET" : "NO_NAVIGABLE_TARGET")
+                : primary.get("target_type"));
+        result.put("navigationReady", Boolean.valueOf(primary != null));
+        result.put("navEligibility", primary == null
+                ? (targets.isEmpty() ? "NOT_NAVIGABLE" : String.valueOf(targets.get(0).get("navEligibility"))) 
+                : primary.get("navEligibility"));
         result.put("routes", listPublishedRoutes(facilityId));
         return result;
     }

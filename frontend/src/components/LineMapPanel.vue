@@ -4,6 +4,7 @@ import AMapLoader from '@amap/amap-jsapi-loader'
 import { getNearbyToilets, requestGuidance } from '../services/api'
 import { searchNearbyToilets, wgs84ToGcj02, type BrowserPoi } from '../services/amapBrowser'
 import { GENDER_TABS, matchesTab as matchesTagTab, tagLabels, type GenderTab } from '../services/facilityTags'
+import { BUILDING_CANDIDATE, NOT_NAVIGABLE, POI_REFERENCE_ONLY, canNavigate, eligibilityLabel, precisionNavAllowed, navHint } from '../services/navEligibility'
 import {
   NavigationOriginState,
   RECENTER_DELAY_MS,
@@ -47,6 +48,7 @@ interface ToiletEntry {
   userMeters: number | null
   tags: string[]
   tagsConfirmed: boolean
+  navEligibility: string
   origin: string
   media: { assetId: number; caption: string | null; url: string; sourceNote?: string; license?: string; artist?: string; pageUrl?: string }[]
 }
@@ -60,6 +62,7 @@ const guidanceText = ref('')
 const manualGuide = ref('')
 const guidanceBy = ref('')
 const guidanceBusy = ref(false)
+const navHintText = ref('')
 
 let mapInstance: any = null
 let AMapRef: any = null
@@ -446,6 +449,7 @@ function buildEntries() {
       userMeters: originState.userDistance(longitude === null || latitude === null ? null : { longitude, latitude }),
       tags: ((item.tags || []) as string[]),
       tagsConfirmed: item.tagsConfirmed === true,
+      navEligibility: String(item.navEligibility || 'NOT_NAVIGABLE'),
       origin,
       media: (item.media || []) as ToiletEntry['media'],
     })
@@ -468,6 +472,7 @@ function buildEntries() {
       userMeters: null,
       tags: [],
       tagsConfirmed: false,
+      navEligibility: 'NOT_NAVIGABLE',
       origin: '历史资料 2025-01',
       media: (item.media || []) as ToiletEntry['media'],
     })
@@ -488,6 +493,7 @@ function buildEntries() {
       userMeters: originState.userDistance({ longitude: poi.longitude, latitude: poi.latitude }),
       tags: [],
       tagsConfirmed: false,
+      navEligibility: poiNavEligibility(poi),
       origin: outsideSource.value || '高德参考',
       media: ((poi as unknown as { media?: ToiletEntry['media'] }).media) || [],
     })
@@ -500,6 +506,14 @@ function buildEntries() {
     return dl - dr
   })
   entries.value = list
+}
+
+/** 前端备用检索没有后端分级结果，按高德类目码补一套同样的判定。 */
+function poiNavEligibility(poi: BrowserPoi): string {
+  if (poi.navEligibility) return poi.navEligibility
+  if (poi.poiKind === 'PUBLIC_TOILET') return POI_REFERENCE_ONLY
+  if (poi.poiKind === 'BUILDING_TOILET') return BUILDING_CANDIDATE
+  return NOT_NAVIGABLE
 }
 
 function scopeClass(scope: string) {
@@ -553,6 +567,10 @@ async function askGuidance(item: ToiletEntry) {
 
 function openEntryInAmapApp(item: ToiletEntry) {
   if (item.longitude === null || item.latitude === null) return
+  if (!canNavigate(item)) {
+    navHintText.value = '该点位没有可靠的导航资格，不能直接导航。'
+    return
+  }
   const url = new URL('https://uri.amap.com/navigation')
   url.searchParams.set('to', item.longitude + ',' + item.latitude + ',' + item.name)
   url.searchParams.set('mode', 'walk')
@@ -731,8 +749,13 @@ onBeforeUnmount(() => {
               <p v-else class="fine-print">暂无现场照片。</p>
               <div class="entry-actions">
                 <button class="btn-primary" :disabled="guidanceBusy" @click.stop="askGuidance(item)">{{ guidanceBusy ? '生成中…' : 'AI 地图指引' }}</button>
-                <button v-if="item.longitude !== null && item.latitude !== null" class="btn-ghost" @click.stop="openEntryInAmapApp(item)">高德APP导航</button>
+                <button
+                  v-if="canNavigate(item) && item.longitude !== null && item.latitude !== null"
+                  class="btn-ghost"
+                  @click.stop="openEntryInAmapApp(item)"
+                >{{ precisionNavAllowed(item) ? '高德APP导航' : '导航到地图标注点' }}</button>
               </div>
+              <p class="nav-note">{{ eligibilityLabel(item) }} · {{ navHint(item) }}</p>
               <div v-if="guidanceText" class="guidance-box">
                 <p>{{ guidanceText }}</p>
                 <small>来源：{{ guidanceBy }} · 以现场标识为准</small>

@@ -28,7 +28,7 @@ public class NearbyToiletService {
             + " f.has_accessible_facility, f.male_facility_desc, f.female_facility_desc, f.paid_area_status,"
             + " f.verification_status, f.operating_status, f.last_verified_at,"
             + " nt.id as target_id, nt.longitude, nt.latitude, nt.target_name, nt.coordinate_system,"
-            + " nt.precision_level, nt.verified as target_verified, nt.target_type";
+            + " nt.precision_level, nt.verified as target_verified, nt.target_type, nt.nav_eligibility";
 
     private final JdbcTemplate jdbcTemplate;
     private final AmapWebServiceClient amapClient;
@@ -281,12 +281,53 @@ public class NearbyToiletService {
             poi.put("scopeBasis", basis);
         }
         applyTags(facilityRows);
+        applyNavigation(facilityRows);
         Map<String, List<Map<String, Object>>> media = mediaService.listForKeys(keys);
         for (Map<String, Object> item : facilityRows) {
             item.put("media", enrich(media.get(item.get("targetKey"))));
         }
         for (Map<String, Object> poi : outside) {
             poi.put("media", enrich(media.get(poi.get("targetKey"))));
+        }
+    }
+
+    /**
+     * 导航资格。站内设施即使有坐标，也不代表乘客能沿着地图线走到厕所，
+     * 因此只有现场核实过的入口才给精准导航；模拟坐标一律不可导航。
+     */
+    static String facilityEligibility(Map<String, Object> row) {
+        Object configured = row.get("nav_eligibility");
+        if (configured != null && !String.valueOf(configured).trim().isEmpty()) {
+            return String.valueOf(configured).trim().toUpperCase();
+        }
+        if (row.get("target_id") == null) {
+            return "NOT_NAVIGABLE";
+        }
+        boolean verified = isTrue(row.get("target_verified"));
+        String precision = row.get("precision_level") == null
+                ? "" : String.valueOf(row.get("precision_level")).trim().toUpperCase();
+        if (!verified || "SIMULATED".equals(precision) || precision.isEmpty()) {
+            return "NOT_NAVIGABLE";
+        }
+        return "VERIFIED_ENTRANCE";
+    }
+
+    private static boolean isTrue(Object value) {
+        if (value instanceof Boolean) {
+            return ((Boolean) value).booleanValue();
+        }
+        if (value instanceof Number) {
+            return ((Number) value).intValue() != 0;
+        }
+        String text = value == null ? "" : String.valueOf(value).trim();
+        return "1".equals(text) || "true".equalsIgnoreCase(text);
+    }
+
+    private void applyNavigation(List<Map<String, Object>> rows) {
+        for (Map<String, Object> row : rows) {
+            String eligibility = facilityEligibility(row);
+            row.put("navEligibility", eligibility);
+            row.put("navigationReady", Boolean.valueOf("VERIFIED_ENTRANCE".equals(eligibility)));
         }
     }
 
@@ -342,6 +383,8 @@ public class NearbyToiletService {
             item.put("scopeBasis", "历史资料类型 " + type + "，未实地核实");
             item.put("hasCoordinate", Boolean.FALSE);
             item.put("straightLineMeters", Integer.valueOf(-1));
+            item.put("navEligibility", "NOT_NAVIGABLE");
+            item.put("navigationReady", Boolean.FALSE);
         }
         Map<String, List<Map<String, Object>>> media = mediaService.listForKeys(keys);
         for (Map<String, Object> item : candidates) {

@@ -127,17 +127,55 @@ public class AmapWebServiceClient {
             item.put("typeName", text(poi, "type"));
             item.put("tel", text(poi, "tel"));
             item.put("coordinateSystem", "GCJ02");
-            item.put("poiKind", classify(text(poi, "typecode")));
+            String typeCode = text(poi, "typecode");
+            String kind = classify(typeCode);
+            item.put("poiKind", kind);
+            item.put("navEligibility", eligibility(kind));
+            item.put("eligibilityLabel", eligibilityLabel(kind));
+            item.put("eligibilityNote", eligibilityNote(kind));
             item.put("dataSource", "AMAP_POI");
             item.put("verified", false);
-            item.put("navigationEligible", true);
+            // 高德兴趣点一律不是本系统核实过的厕所入口。市政公厕可以导航到地图标注点，
+            // 商场类只能作为"楼里可能有厕所"的线索，不允许把楼宇中心点当厕所入口导航。
+            item.put("navigationEligible", Boolean.valueOf("PUBLIC_TOILET".equals(kind)));
             results.add(item);
         }
         return results;
     }
 
+    /** 导航资格四级：与 V15 迁移里的定义一致。 */
+    static String eligibility(String poiKind) {
+        if ("PUBLIC_TOILET".equals(poiKind)) {
+            return "POI_REFERENCE_ONLY";
+        }
+        if ("BUILDING_TOILET".equals(poiKind)) {
+            return "BUILDING_CANDIDATE";
+        }
+        return "NOT_NAVIGABLE";
+    }
+
+    private static String eligibilityLabel(String poiKind) {
+        if ("PUBLIC_TOILET".equals(poiKind)) {
+            return "第三方地图标注的公共厕所";
+        }
+        if ("BUILDING_TOILET".equals(poiKind)) {
+            return "建筑内厕所线索";
+        }
+        return "无法确认是厕所";
+    }
+
+    private static String eligibilityNote(String poiKind) {
+        if ("PUBLIC_TOILET".equals(poiKind)) {
+            return "可导航到地图标注点，但该点位未经本项目现场核实，不等同于已确认的厕所入口。";
+        }
+        if ("BUILDING_TOILET".equals(poiKind)) {
+            return "高德返回的是商场或公共建筑位置，楼内是否有厕所、在几层需要进场确认，不作为厕所导航目标。";
+        }
+        return "类目无法确认为厕所，不提供导航。";
+    }
+
     /** 按高德类目编码归类，前端据此区分「市政公厕」和「商场内厕所」。 */
-    private static String classify(String typeCode) {
+    static String classify(String typeCode) {
         if (typeCode == null) {
             return "OTHER";
         }

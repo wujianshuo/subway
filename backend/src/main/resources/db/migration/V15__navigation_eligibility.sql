@@ -9,7 +9,7 @@
 -- NOT_NAVIGABLE       没有可靠坐标或未核实，禁止导航。
 
 ALTER TABLE facility_navigation_target
-  ADD COLUMN nav_eligibility VARCHAR(30) NOT NULL DEFAULT 'NOT_NAVIGABLE'
+  ADD COLUMN nav_eligibility VARCHAR(30) NULL
     COMMENT '导航资格：VERIFIED_ENTRANCE / POI_REFERENCE_ONLY / BUILDING_CANDIDATE / NOT_NAVIGABLE',
   ADD COLUMN eligibility_note VARCHAR(300) NULL COMMENT "资格判定依据";
 

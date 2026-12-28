@@ -24,6 +24,7 @@ export interface BrowserPoi {
   typeCode: string
   typeName: string
   poiKind: string
+  navEligibility?: string
   locationScope?: string
   scopeLabel?: string
   straightLineMeters?: number
