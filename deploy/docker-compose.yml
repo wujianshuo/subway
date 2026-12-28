@@ -44,7 +44,9 @@ services:
       DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-metro2_toilet}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       DB_USERNAME: ${MYSQL_USER:-metro2_app}
       DB_PASSWORD: ${MYSQL_PASSWORD:?请在 deploy/.env 中设置 MYSQL_PASSWORD}
-      ADMIN_COOKIE_SECURE: "true"
+      # 默认 true；写 false 时应用会在生产环境启动自检里直接拒绝启动（fail-closed），
+      # 所以这里跟随 .env 而不是硬编码覆盖，便于本机排查。
+      ADMIN_COOKIE_SECURE: 
       ADMIN_COOKIE_NAME: ${ADMIN_COOKIE_NAME:-METRO2_SID}
       ADMIN_SESSION_TTL_MINUTES: ${ADMIN_SESSION_TTL_MINUTES:-480}
       ADMIN_BOOTSTRAP_USERNAME: ${ADMIN_BOOTSTRAP_USERNAME:-}
@@ -52,6 +54,15 @@ services:
       LEGACY_ADMIN_TOKEN_ENABLED: "false"
       RATE_LIMIT_ENABLED: "true"
       CANDIDATES_PUBLIC_DISPLAY: ${CANDIDATES_PUBLIC_DISPLAY:-false}
+      # 高德「Web服务」Key。此前缺少这一行，deploy/.env 里填了也传不进容器，
+      # 后端周边检索只能一直走 SKIPPED_NO_KEY。留空时应用按未配置处理，不影响启动。
+      AMAP_WEB_SERVICE_KEY: ${AMAP_WEB_SERVICE_KEY:-}
+      AMAP_TIMEOUT_MILLIS: ${AMAP_TIMEOUT_MILLIS:-8000}
+      AI_GUIDANCE_API_KEY: ${AI_GUIDANCE_API_KEY:-}
+      AI_GUIDANCE_ENDPOINT: ${AI_GUIDANCE_ENDPOINT:-https://api.openai.com/v1/chat/completions}
+      AI_GUIDANCE_MODEL: ${AI_GUIDANCE_MODEL:-gpt-4o-mini}
+      IMAGE_PROXY_HOST: ${IMAGE_PROXY_HOST:-}
+      IMAGE_PROXY_PORT: ${IMAGE_PROXY_PORT:-0}
       MEDIA_ROOT: /var/lib/metro2/media
       LOG_FILE: /var/log/metro2/backend.log
       TZ: Asia/Shanghai

@@ -1,12 +1,14 @@
 # 生产环境：启动自检会拒绝不安全的配置组合。
+# 这里用安全默认值而不是写死，目的是让 deploy/.env 真正生效；
+# 一旦有人显式改成不安全取值，ProductionSafetyGuard 会拒绝启动，而不是静默覆盖。
 app:
   environment: prod
   admin:
-    cookie-secure: true
+    cookie-secure: ${ADMIN_COOKIE_SECURE:true}
   legacy-admin-token:
-    enabled: false
+    enabled: ${LEGACY_ADMIN_TOKEN_ENABLED:false}
   rate-limit:
-    enabled: true
+    enabled: ${RATE_LIMIT_ENABLED:true}
 logging:
   level:
     root: WARN
