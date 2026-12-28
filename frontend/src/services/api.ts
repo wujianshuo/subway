@@ -57,8 +57,9 @@ export async function getMapFacilities(): Promise<Facility[]> {
   return response.data
 }
 
-export async function getNearbyToilets(stationId: number, radius = 500): Promise<NearbyToilets> {
-  const response = await http.get('/stations/' + stationId + '/nearby-toilets', { params: radius ? { radius } : {} })
+/** 周边厕所检索。半径由后端固定 500 米，前端不再传 radius，避免把业务边界做成可调参数。 */
+export async function getNearbyToilets(stationId: number): Promise<NearbyToilets> {
+  const response = await http.get<NearbyToilets>('/stations/' + stationId + '/nearby-toilets')
   return response.data
 }
 

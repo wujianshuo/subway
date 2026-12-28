@@ -110,15 +110,28 @@ public class FacilityDetailService {
         return steps;
     }
 
-    /** 三态字段：null 表示未核实，不等同于“没有”。 */
+    /**
+     * 三态字段：null 表示未核实，不等同于"没有"。
+     * TINYINT(1) 经 Connector/J 返回 Boolean，必须一起处理，否则布尔值会原样输出成 true/false。
+     */
     private static String triState(Object value) {
         if (value == null) {
             return null;
         }
+        if (value instanceof Boolean) {
+            return ((Boolean) value).booleanValue() ? "YES" : "NO";
+        }
         if (value instanceof Number) {
             return ((Number) value).intValue() != 0 ? "YES" : "NO";
         }
-        return String.valueOf(value);
+        String text = String.valueOf(value).trim();
+        if ("true".equalsIgnoreCase(text)) {
+            return "YES";
+        }
+        if ("false".equalsIgnoreCase(text)) {
+            return "NO";
+        }
+        return text.isEmpty() ? null : text;
     }
 
     private Map<String, Object> loadFacility(long facilityId) {

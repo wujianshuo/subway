@@ -20,7 +20,10 @@ public class NearbyToiletController {
         this.nearbyToiletService = nearbyToiletService;
     }
 
-    /** 站点周边厕所：默认 500 米。 */
+    /**
+     * 站点周边厕所。检索半径由服务层固定 500 米，radius 参数仅为兼容旧调用保留，
+     * 传入其他值不会放大范围，响应中的 radiusMeters 始终为 500。
+     */
     @GetMapping("/stations/{stationId}/nearby-toilets")
     public ResponseEntity<Map<String, Object>> nearby(
             @PathVariable long stationId,
