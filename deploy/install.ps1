@@ -50,13 +50,31 @@ $httpPort = '8081'; if ($cfg['HTTP_PORT']) { $httpPort = $cfg['HTTP_PORT'] }
 $rootPw = $cfg['MYSQL_ROOT_PASSWORD']
 if (-not $cfg['VITE_AMAP_WEB_KEY']) { Warn '未配置 VITE_AMAP_WEB_KEY，地图不会显示；填好 deploy\.env 后重跑本脚本。' }
 
-Info '=== 3/5 构建并启动容器（首次约 3-8 分钟）==='
+Info '=== 3/6 预拉基础镜像（Docker Hub 不通时自动切国内镜像源）==='
+$baseImages = @('mysql:8.4','node:20-alpine','nginx:1.27-alpine','maven:3.9.9-eclipse-temurin-11','eclipse-temurin:11-jre')
+$mirrors = @('docker.1ms.run','docker.m.daocloud.io','hub.rat.dev')
+foreach ($img in $baseImages) {
+    if (docker image inspect $img 2>$null) { continue }
+    $done = $false
+    docker pull $img --quiet 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { $done = $true }
+    else {
+        foreach ($m in $mirrors) {
+            $full = $m + '/library/' + $img
+            docker pull $full --quiet 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { docker tag $full $img; $done = $true; break }
+        }
+    }
+    if ($done) { Ok ('已就绪 ' + $img) } else { Warn ('拉取失败 ' + $img + '，构建可能报错') }
+}
+
+Info '=== 4/6 构建并启动容器（首次约 3-8 分钟）==='
 $composeArgs = @('compose','-f','deploy/docker-compose.yml','-f','deploy/docker-compose.http.yml','--env-file','deploy/.env','up','-d','--build')
 & docker @composeArgs
 if ($LASTEXITCODE -ne 0) { Warn '容器启动失败，请截图上方报错。'; exit 1 }
 Ok '容器已启动'
 
-Info '=== 4/5 导入演示数据 ==='
+Info '=== 5/6 导入演示数据 ==='
 $healthy = $false
 for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 3
@@ -73,7 +91,7 @@ docker restart metro2-toilet-backend | Out-Null
 Info '等待后端完成管理员初始化（15 秒）...'
 Start-Sleep -Seconds 15
 
-Info '=== 5/5 访问地址 ==='
+Info '=== 6/6 访问地址 ==='
 $ips = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.IPAddress -notlike '172.*' }).IPAddress
 Ok ('本机：http://localhost:' + $httpPort + '/')
 foreach ($ip in $ips) { Ok ('手机/局域网：http://' + $ip + ':' + $httpPort + '/') }

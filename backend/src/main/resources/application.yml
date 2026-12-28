@@ -62,6 +62,7 @@ app:
     cookie-secure: ${ADMIN_COOKIE_SECURE:false}
     max-failed-logins: ${ADMIN_MAX_FAILED_LOGINS:5}
     lock-minutes: ${ADMIN_LOCK_MINUTES:15}
+    password-policy: ${ADMIN_PASSWORD_POLICY:strict}
     bootstrap-username: ${ADMIN_BOOTSTRAP_USERNAME:}
     bootstrap-password: ${ADMIN_BOOTSTRAP_PASSWORD:}
     bootstrap-display-name: ${ADMIN_BOOTSTRAP_DISPLAY_NAME:系统管理员}
