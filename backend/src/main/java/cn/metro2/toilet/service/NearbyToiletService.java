@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 站点周边厕所聚合：站内取自已发布设施，站外实时取高德 POI。
@@ -33,15 +34,18 @@ public class NearbyToiletService {
     private final AmapWebServiceClient amapClient;
     private final ToiletMediaService mediaService;
     private final MediaAttributionService attributionService;
+    private final FacilityTagService tagService;
     private final boolean candidatesPublicDisplay;
 
     public NearbyToiletService(JdbcTemplate jdbcTemplate, AmapWebServiceClient amapClient,
                                ToiletMediaService mediaService, MediaAttributionService attributionService,
+                               FacilityTagService tagService,
                                @Value("${app.candidates.public-display:false}") boolean candidatesPublicDisplay) {
         this.jdbcTemplate = jdbcTemplate;
         this.amapClient = amapClient;
         this.mediaService = mediaService;
         this.attributionService = attributionService;
+        this.tagService = tagService;
         this.candidatesPublicDisplay = candidatesPublicDisplay;
     }
 
@@ -276,12 +280,33 @@ public class NearbyToiletService {
             poi.put("scopeLabel", scopeLabel(scope));
             poi.put("scopeBasis", basis);
         }
+        applyTags(facilityRows);
         Map<String, List<Map<String, Object>>> media = mediaService.listForKeys(keys);
         for (Map<String, Object> item : facilityRows) {
             item.put("media", enrich(media.get(item.get("targetKey"))));
         }
         for (Map<String, Object> poi : outside) {
             poi.put("media", enrich(media.get(poi.get("targetKey"))));
+        }
+    }
+
+    /** 设施标签：只认库内明确字段与后台录入的标签，不从名称文本猜性别。 */
+    private void applyTags(List<Map<String, Object>> rows) {
+        if (rows.isEmpty()) {
+            return;
+        }
+        List<Long> ids = new ArrayList<Long>();
+        for (Map<String, Object> row : rows) {
+            Object id = row.get("facility_id");
+            if (id != null) {
+                ids.add(Long.valueOf(String.valueOf(id)));
+            }
+        }
+        Map<Long, Set<String>> manual = tagService.manualTagsFor(ids);
+        for (Map<String, Object> row : rows) {
+            Long id = Long.valueOf(String.valueOf(row.get("facility_id")));
+            Set<String> derived = FacilityTagService.deriveFromColumns(row);
+            row.putAll(FacilityTagService.summarize(row, derived, manual.get(id)));
         }
     }
 

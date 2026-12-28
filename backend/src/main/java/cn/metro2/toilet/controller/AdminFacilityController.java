@@ -5,14 +5,17 @@ import cn.metro2.toilet.security.AdminPermission;
 import cn.metro2.toilet.security.AdminPrincipal;
 import cn.metro2.toilet.service.AdminAuditService;
 import cn.metro2.toilet.service.FacilityChangeService;
+import cn.metro2.toilet.service.FacilityTagService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -24,12 +27,14 @@ import java.util.Map;
 @RequestMapping("/api/v1/admin")
 public class AdminFacilityController {
     private final FacilityChangeService changeService;
+    private final FacilityTagService tagService;
     private final AdminAccessGuard guard;
     private final AdminAuditService auditService;
 
-    public AdminFacilityController(FacilityChangeService changeService, AdminAccessGuard guard,
-                                   AdminAuditService auditService) {
+    public AdminFacilityController(FacilityChangeService changeService, FacilityTagService tagService,
+                                   AdminAccessGuard guard, AdminAuditService auditService) {
         this.changeService = changeService;
+        this.tagService = tagService;
         this.guard = guard;
         this.auditService = auditService;
     }
@@ -45,6 +50,16 @@ public class AdminFacilityController {
         public void setProposal(Map<String, Object> proposal) { this.proposal = proposal; }
         public String getReason() { return reason; }
         public void setReason(String reason) { this.reason = reason; }
+    }
+
+    public static class TagRequest {
+        private List<String> tags;
+        private String note;
+        public TagRequest() { }
+        public List<String> getTags() { return tags; }
+        public void setTags(List<String> tags) { this.tags = tags; }
+        public String getNote() { return note; }
+        public void setNote(String note) { this.note = note; }
     }
 
     public static class ApprovalRequest {
@@ -67,6 +82,34 @@ public class AdminFacilityController {
     public Map<String, Object> detail(@PathVariable long facilityId) {
         guard.require(AdminPermission.CANDIDATE_READ);
         return changeService.facilityDetail(facilityId);
+    }
+
+    /** 标签字典与当前标签，供后台编辑使用。 */
+    @GetMapping("/facilities/{facilityId}/tags")
+    public Map<String, Object> tags(@PathVariable long facilityId) {
+        guard.require(AdminPermission.CANDIDATE_READ);
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("allowed", tagService.dictionary());
+        body.put("manual", tagService.manualTags(facilityId));
+        return body;
+    }
+
+    /**
+     * 整组替换人工标签。标签直接决定乘客端男厕、女厕、母婴室筛选结果，
+     * 因此按发布权限控制，并写入操作日志。
+     */
+    @PutMapping("/facilities/{facilityId}/tags")
+    public Map<String, Object> replaceTags(@PathVariable long facilityId, @RequestBody TagRequest request) {
+        AdminPrincipal principal = guard.require(AdminPermission.FACILITY_PUBLISH);
+        List<String> saved = tagService.replaceManualTags(facilityId, request.getTags(),
+                request.getNote(), principal.getUsername());
+        auditService.record("FACILITY_TAGS_REPLACE", "METRO_FACILITY", facilityId, "SUCCESS",
+                "操作人=" + principal.getUsername() + "，标签=" + saved + "，依据=" + request.getNote());
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("facilityId", Long.valueOf(facilityId));
+        body.put("manual", saved);
+        body.put("message", "标签已更新，乘客端按新标签筛选");
+        return body;
     }
 
     @PostMapping("/facilities/{facilityId}/change-requests")

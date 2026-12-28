@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
 import { getNearbyToilets, requestGuidance } from '../services/api'
 import { searchNearbyToilets, wgs84ToGcj02, type BrowserPoi } from '../services/amapBrowser'
+import { GENDER_TABS, matchesTab as matchesTagTab, tagLabels, type GenderTab } from '../services/facilityTags'
 import {
   NavigationOriginState,
   RECENTER_DELAY_MS,
@@ -44,7 +45,8 @@ interface ToiletEntry {
   stationMeters: number | null
   /** 距手机定位的直线距离，取不到定位时为 null，页面显示"未获取定位"。 */
   userMeters: number | null
-  genders: string[]
+  tags: string[]
+  tagsConfirmed: boolean
   origin: string
   media: { assetId: number; caption: string | null; url: string; sourceNote?: string; license?: string; artist?: string; pageUrl?: string }[]
 }
@@ -401,32 +403,13 @@ function renderNearby() {
   focusStation()
 }
 
-type GenderTab = 'ALL' | 'MEN' | 'WOMEN' | 'ACCESSIBLE' | 'NURSING'
-
-const genderTabs: { key: GenderTab; label: string }[] = [
-  { key: 'ALL', label: '全部' },
-  { key: 'MEN', label: '男厕' },
-  { key: 'WOMEN', label: '女厕' },
-  { key: 'ACCESSIBLE', label: '无障碍/第三' },
-  { key: 'NURSING', label: '母婴室' },
-]
+const genderTabs = GENDER_TABS
 
 const activeTab = ref<GenderTab>('ALL')
 
-function genderTags(name: string, address: string, extra: string | null) {
-  const haystack = (name + ' ' + address + ' ' + (extra || '')).toLowerCase()
-  const tags: string[] = []
-  if (extra === 'MALE' || haystack.indexOf('男') >= 0) tags.push('MEN')
-  if (extra === 'FEMALE' || haystack.indexOf('女') >= 0) tags.push('WOMEN')
-  if (haystack.indexOf('无障碍') >= 0 || haystack.indexOf('第三卫生间') >= 0 || haystack.indexOf('家庭卫生间') >= 0) tags.push('ACCESSIBLE')
-  if (haystack.indexOf('母婴') >= 0 || haystack.indexOf('哺乳') >= 0 || haystack.indexOf('换洗') >= 0) tags.push('NURSING')
-  if (!tags.length) tags.push('UNISEX')
-  return tags
-}
-
+/** 标签一律来自后端：库内明确字段或后台人工录入。这里不再从名称猜性别，也不再有 UNISEX 兜底。 */
 function matchesTab(item: ToiletEntry, tab: GenderTab) {
-  if (tab === 'ALL') return true
-  return item.genders.includes(tab) || item.genders.includes('UNISEX')
+  return matchesTagTab(item, tab)
 }
 
 const filteredEntries = computed(() => entries.value.filter((item) => matchesTab(item, activeTab.value)))
@@ -461,7 +444,8 @@ function buildEntries() {
       latitude,
       stationMeters: originState.distanceFromStation(longitude === null || latitude === null ? null : { longitude, latitude }),
       userMeters: originState.userDistance(longitude === null || latitude === null ? null : { longitude, latitude }),
-      genders: genderTags(item.facility_name || item.candidate_name || '', String(item.location_desc || ''), item.toilet_gender || null),
+      tags: ((item.tags || []) as string[]),
+      tagsConfirmed: item.tagsConfirmed === true,
       origin,
       media: (item.media || []) as ToiletEntry['media'],
     })
@@ -482,7 +466,8 @@ function buildEntries() {
       latitude: null,
       stationMeters: null,
       userMeters: null,
-      genders: genderTags(item.candidate_name, item.location_desc, null),
+      tags: [],
+      tagsConfirmed: false,
       origin: '历史资料 2025-01',
       media: (item.media || []) as ToiletEntry['media'],
     })
@@ -501,7 +486,8 @@ function buildEntries() {
       latitude: poi.latitude,
       stationMeters: meters,
       userMeters: originState.userDistance({ longitude: poi.longitude, latitude: poi.latitude }),
-      genders: genderTags(poi.name, poi.address, null),
+      tags: [],
+      tagsConfirmed: false,
       origin: outsideSource.value || '高德参考',
       media: ((poi as unknown as { media?: ToiletEntry['media'] }).media) || [],
     })
@@ -702,6 +688,10 @@ onBeforeUnmount(() => {
               <span class="entry-main">
                 <strong>{{ item.name }}</strong>
                 <small>{{ item.address || '位置待确认' }}</small>
+                <small class="entry-tags">
+                  <template v-if="tagLabels(item).length">{{ tagLabels(item).join(' · ') }}</template>
+                  <template v-else>类型待核实</template>
+                </small>
               </span>
                               <span class="entry-dist">
 <template v-if="item.stationMeters !== null">距站 {{ item.stationMeters }} 米</template>

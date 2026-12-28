@@ -21,12 +21,14 @@ export interface VerifiedFacilityPin {
   target_verified: boolean
   toilet_gender: string | null
   precision_level?: string | null
+  tags?: string[]
+  tagsConfirmed?: boolean
+  tagBasis?: string
+  verification_status?: string
   target_type?: string | null
   straightLineMeters?: number
   hasCoordinate?: boolean
   navEligibility?: string
-  tags?: string[]
-  tagsConfirmed?: boolean
   locationScope?: string
   scopeLabel?: string
   media?: ToiletMediaRef[]
