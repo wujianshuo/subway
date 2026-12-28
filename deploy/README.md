@@ -1,49 +1,81 @@
-# é¨ç²æ‡ä¶è´æ
+# ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
-æ¬ç®å•æ¯èèŒäå‘åƒç¨ç„éç®ïŒäæ¯äšå¡ä£çã‚
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
-## æ‡ä¶
+## ï¿½ï¿½
 
-| æ‡ä¶ | ç¨é” |
+| ï¿½ï¿½ | ï¿½ï¿½ |
 |---|---|
-| docker-compose.yml | çŸä§ç–æ’ïšMySQL + åç¯ + Nginxã‚MySQL äå¹å–å‘åƒç¯å£ |
-| docker-compose.dev.yml | å€å‘è†ç–ïšæŠ 3307 å‘åƒå°æ¬æºïŒæ¹ä¿ç¬è«åŒ IDE ç´è |
-| .env.example | å˜éæ…å•äè´æã‚åå¶æ .env åå«å™ïŒ.env äå¥å“ |
-| backend.Dockerfile | åç¯éœåïšMaven æ„åº + Temurin 11 èèŒ |
-| frontend.Dockerfile | åç¯éœåïšNode 20 æ„åº + Nginx æä›é™æç™ç¹ |
-| nginx/metro2.conf | HTTPSãå‰å¨åå”å´ãæ¥å£åå‘ä£ç†ãé™æç“å˜ãäŒç§éæ |
-| gen-self-signed.sh | å…ç‘è•ç¹ç¨ç„èªç¾èä¦çŸæèšæ¬ |
+| docker-compose.yml | ï¿½ï¿½ï¿½ï¿½ï¿½MySQL + ï¿½ï¿½ + Nginxï¿½MySQL ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ |
+| docker-compose.dev.yml | ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ 3307 ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ IDE ï¿½ï¿½ |
+| .env.example | ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ .env ï¿½ï¿½ï¿½ï¿½.env ï¿½ï¿½ï¿½ |
+| backend.Dockerfile | ï¿½ï¿½ï¿½ï¿½ï¿½Maven ï¿½ï¿½ + Temurin 11 ï¿½ï¿½ |
+| frontend.Dockerfile | ï¿½ï¿½ï¿½ï¿½ï¿½Node 20 ï¿½ï¿½ + Nginx ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ |
+| nginx/metro2.conf | HTTPSï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ |
+| gen-self-signed.sh | ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ |
 
-## å¸ç¨å½ä¤
+## ï¿½ï¿½ï¿½ï¿½
 
-å¯å¨æ°æ®å“ïˆå€å‘ï‰ïš
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
     docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml --env-file deploy/.env up -d mysql
 
-å¯å¨æ´å—ïˆçŸä§ï‰ïš
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
     docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 
-åªç‹éç®æ¯å¦åˆæ•ïŒäå¯å¨å¹å¨ïš
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
     docker compose -f deploy/docker-compose.yml --env-file deploy/.env config --quiet
 
-## æ°æ®å“è¿é®è¹çŒ
+## ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
-çŸä§ç–æ’éŒæ¡æ‰ ports æ å„ç™ mysqlïŒåªæ‰ expose: 3306ïŒ
-å æ¤å¿ä»æºä¥å–æ æ•è¿é®æ°æ®å“ïŒå¹å¨ç‘çœå…ç„åç¯æè½èäŠã‚
-å€å‘åºæ¯èæ¬æºç´èæ¶ïŒå…é»æ¾åå  -f deploy/docker-compose.dev.ymlïŒ
-é¿åæŠå€å‘ç¨ç„ç¯å£æ´é²ä æ¯å¦å°çŸä§ã‚
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ports ï¿½ï¿½ï¿½ mysqlï¿½ï¿½ï¿½ expose: 3306ï¿½
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ -f deploy/docker-compose.dev.ymlï¿½
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
-## æ°æ®å“ç“æ„ç±èèŸè£
+## ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
-ç“æ„èšæ¬å²çŸä€å° backend/src/main/resources/db/migration/ïŒç±åç¯å¯å¨æ¶ç„ Flyway æ§èŒïŒ
-äåæ‚è½ database/initã‚åŸå åŒå‡ç§åæ•è ../docs/16-V0.5-æ°æ®å“èç»æ¹æˆ.mdã‚
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ backend/src/main/resources/db/migration/ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ Flyway ï¿½ï¿½ï¿½
+ï¿½ï¿½ï¿½ï¿½ database/initï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ../docs/16-V0.5-ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½.mdï¿½
 
 ## HTTPS
 
-nginx/metro2.conf å‡åšèä¦æ¾å¨ deploy/nginx/certs/{fullchain.pem,privkey.pem}ã‚
-æ£åç¯åƒä¿ç¨å—ä¡ä»èä¦ï›å…ç‘è•ç¹æ§èŒ bash deploy/gen-self-signed.sh çŸæèªç¾èä¦ã‚
-æ¡æ‰èä¦æ¶ web å¹å¨äšå¯å¨å±è¥ïŒè™æ¯å»æç„ïšäåè¸å¨æªå¯ç¨ HTTPS ç„æ…åµä‹å¹å–æä›æå¡ã‚
-å‚æœç®åé€èåˆåšç¯ HTTP å…ç‘éŒèïŒå¯å¨ nginx éç®éŒä´æ¶æ¹ç¨ 80 ç¯å£ server å—ïŒ
-äèæŠçŸä§ç¯åƒç„ ADMIN_COOKIE_SECURE è¾äº false æ¥ç•è‡å¯å¨èªæ€ã‚
+nginx/metro2.conf ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ deploy/nginx/certs/{fullchain.pem,privkey.pem}ï¿½
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ bash deploy/gen-self-signed.sh ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
+ï¿½ï¿½ï¿½ï¿½ï¿½ web ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ HTTPS ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ HTTP ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ nginx ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ 80 ï¿½ï¿½ server ï¿½ï¿½
+ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ADMIN_COOKIE_SECURE ï¿½ï¿½ false ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
+## Windows ä¸€é”®éƒ¨ç½²ï¼ˆæ¨èæ–°æ‰‹ä½¿ç”¨ï¼‰
+
+ä»“åº“æ ¹ç›®å½•çš„ `install.bat` ä¼šè‡ªåŠ¨å®Œæˆï¼šæ£€æŸ¥/å¯åŠ¨ Docker Desktop â†’ ç”Ÿæˆ `deploy/.env`ï¼ˆéšæœºæ•°æ®åº“å£ä»¤ï¼‰â†’ æ„å»ºå¹¶å¯åŠ¨ MySQL + åç«¯ + å‰ç«¯ â†’ å¯¼å…¥ `deploy/demo-data.sql`ï¼ˆ24 ç«™åæ ‡ + 36 æ¡å®˜æ–¹å€™é€‰ï¼‰â†’ æ‰“å°æœ¬æœºä¸æ‰‹æœºè®¿é—®åœ°å€ã€‚
+
+```
+git clone https://github.com/wujianshuo/subway.git
+cd subway
+åŒå‡» install.bat
+```
+
+è¦ç‚¹ï¼š
+
+- åœ°å›¾éœ€è¦é«˜å¾·ã€ŒWebç«¯(JS API)ã€Keyï¼šæŠŠ `VITE_AMAP_WEB_KEY` / `VITE_AMAP_SECURITY_CODE` å¡«è¿› `deploy/.env` åé‡è·‘ä¸€æ¬¡ install.batï¼ˆå‰ç«¯ä¼šé‡æ–°æ„å»ºï¼‰ã€‚
+- é»˜è®¤èµ° HTTP å…è¯ä¹¦æ¨¡å¼ï¼ˆ`docker-compose.http.yml` + `nginx/metro2-http.conf`ï¼‰ï¼Œç«¯å£å– `HTTP_PORT`ï¼Œé»˜è®¤ 8081ï¼Œæ‰‹æœºåŒç½‘ç›´æ¥è®¿é—® `http://ç”µè„‘IP:8081/`ã€‚
+- æ­£å¼å¯¹å¤–ç”¨ HTTPSï¼šåªåŠ  `-f deploy/docker-compose.yml`ï¼Œå…ˆç”¨ `gen-self-signed.sh` æˆ– certbot ç”Ÿæˆ `deploy/nginx/certs/`ã€‚
+- æ•°æ®åº“è¡¨ç»“æ„ç”±åç«¯ Flyway è‡ªåŠ¨åˆ›å»ºï¼ˆV1-V16ï¼‰ï¼Œä¸éœ€è¦æ‰‹å·¥æ‰§è¡Œ SQLã€‚
+- æ‰‹æœºåœ¨å¤–éƒ¨ç½‘ç»œï¼šè¿è¡Œ `tunnel.bat`ï¼ˆCloudflare å…è´¹ä¸´æ—¶åŸŸåï¼‰ã€‚
+
+### æ‰‹å·¥å‘½ä»¤ï¼ˆç­‰ä»·äº install.batï¼‰
+
+```powershell
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.http.yml --env-file deploy/.env up -d --build
+Get-Content deploy/demo-data.sql -Raw | docker exec -i metro2-toilet-mysql mysql -uroot -pä½ çš„rootå£ä»¤ metro2_toilet
+docker restart metro2-toilet-backend
+```
+
+### åœæ­¢ / å¸è½½
+
+```powershell
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.http.yml --env-file deploy/.env stop   # åœæ­¢ï¼Œä¿ç•™æ•°æ®
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.http.yml --env-file deploy/.env down -v  # åˆ é™¤å®¹å™¨ä¸æ•°æ®å·
+```

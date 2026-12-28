@@ -49,6 +49,7 @@ services:
       ADMIN_COOKIE_SECURE: 
       ADMIN_COOKIE_NAME: ${ADMIN_COOKIE_NAME:-METRO2_SID}
       ADMIN_SESSION_TTL_MINUTES: ${ADMIN_SESSION_TTL_MINUTES:-480}
+      ADMIN_PASSWORD_POLICY: ${ADMIN_PASSWORD_POLICY:-strict}
       ADMIN_BOOTSTRAP_USERNAME: ${ADMIN_BOOTSTRAP_USERNAME:-}
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       LEGACY_ADMIN_TOKEN_ENABLED: "false"
@@ -87,6 +88,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/frontend.Dockerfile
+      args:
+        VITE_AMAP_WEB_KEY: ${VITE_AMAP_WEB_KEY:-}
+        VITE_AMAP_SECURITY_CODE: ${VITE_AMAP_SECURITY_CODE:-}
     image: metro2-toilet-web:${APP_VERSION:-0.5.0}
     container_name: metro2-toilet-web
     restart: unless-stopped
