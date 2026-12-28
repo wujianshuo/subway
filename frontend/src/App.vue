@@ -42,6 +42,26 @@ const previewPhoto = ref('')
 let stationRequest: { cancel: () => void } | null = null
 
 /** 顶部分段导航：把三个视图收敛成一组带图标的标签。 */
+const DENSITY_KEY = 'metro2-density'
+const densities: { key: 'cozy' | 'compact'; label: string; hint: string }[] = [
+  { key: 'cozy', label: '常规', hint: '默认密度' },
+  { key: 'compact', label: '紧凑', hint: '接近后台表格的行高密度' },
+]
+const density = ref<'cozy' | 'compact'>('cozy')
+
+/** 密度挂在 html[data-density] 上，由令牌层覆盖间距与控件高度，并记住选择。 */
+function setDensity(mode: 'cozy' | 'compact') {
+  density.value = mode
+  document.documentElement.setAttribute('data-density', mode)
+  try { localStorage.setItem(DENSITY_KEY, mode) } catch { /* 隐私模式下忽略 */ }
+}
+
+function restoreDensity() {
+  let saved: string | null = null
+  try { saved = localStorage.getItem(DENSITY_KEY) } catch { saved = null }
+  setDensity(saved === 'compact' ? 'compact' : 'cozy')
+}
+
 const navTabs: { key: 'finder' | 'line-map' | 'admin'; label: string }[] = [
   { key: 'finder', label: '乘客查询' },
   { key: 'line-map', label: '线路地图' },
@@ -166,7 +186,7 @@ async function loadAccess() {
   }
 }
 
-onMounted(() => { loadStations(); loadAccess() })
+onMounted(() => { restoreDensity(); loadStations(); loadAccess() })
 onBeforeUnmount(() => { if (stationRequest) stationRequest.cancel() })
 </script>
 
@@ -194,9 +214,20 @@ onBeforeUnmount(() => { if (stationRequest) stationRequest.cancel() })
         </div>
       </nav>
 
-      <div class="appbar-status">
-        <span class="pulse" aria-hidden="true"></span>
-        <span class="u-caps">已核实 {{ verifiedTotal }} · 待核实 {{ pendingTotal }}</span>
+      <div class="appbar-tools">
+        <div class="segmented" role="group" aria-label="界面密度">
+          <button
+            v-for="d in densities"
+            :key="d.key"
+            :class="{ active: density === d.key }"
+            :title="d.hint"
+            @click="setDensity(d.key)"
+          >{{ d.label }}</button>
+        </div>
+        <div class="appbar-status">
+          <span class="dot" aria-hidden="true"></span>
+          <span>已核实 {{ verifiedTotal }} · 待核实 {{ pendingTotal }}</span>
+        </div>
       </div>
     </header>
 
@@ -222,7 +253,7 @@ onBeforeUnmount(() => { if (stationRequest) stationRequest.cancel() })
         </section>
 
         <div class="content-grid">
-          <aside class="rail">
+          <aside class="rail rail-sticky">
             <section class="panel station-panel">
               <div class="panel-head">
                 <div><h2>选择车站</h2><p>2 号线 · {{ stations.length }} 站</p></div>

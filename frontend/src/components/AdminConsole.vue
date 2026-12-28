@@ -413,19 +413,19 @@ onMounted(async () => {
 
 <template>
   <section class="admin-console">
-    <div class="admin-head">
+    <header class="admin-bar">
       <div>
-        <div class="eyebrow">ADMIN CONSOLE</div>
-        <h2>厕所数据管理后台</h2>
+        <h2>数据管理后台</h2>
+        <div class="admin-eyebrow">ADMIN CONSOLE · 2 号线</div>
       </div>
-      <div v-if="loggedIn" class="admin-identity">
-        <strong>{{ profile?.displayName }}</strong>
-        <span>{{ profile?.roleLabel }}</span>
-        <button class="ghost-button" @click="doLogout">退出登录</button>
+      <div v-if="loggedIn" class="admin-bar-right">
+        <span class="admin-session-badge">{{ profile?.roleLabel }}</span>
+        <span class="admin-session-line">{{ profile?.displayName }}</span>
+        <button class="ghost-button btn-sm" @click="doLogout">退出登录</button>
       </div>
-    </div>
+    </header>
 
-    <div v-if="!loggedIn" class="admin-card">
+    <div v-if="!loggedIn" class="auth-card">
       <h3>登录</h3>
       <p class="muted">使用管理员账号登录。口令通过 HttpOnly 会话 Cookie 保存，不写入浏览器存储。</p>
       <label class="admin-field"><span>登录名</span><input v-model="loginForm.username" autocomplete="username" /></label>
@@ -436,7 +436,7 @@ onMounted(async () => {
       </button>
     </div>
 
-    <div v-else-if="mustChange" class="admin-card">
+    <div v-else-if="mustChange" class="auth-card">
       <h3>请先修改初始口令</h3>
       <p class="muted">修改后需要重新登录，其他会话会同时失效。</p>
       <label class="admin-field"><span>当前口令</span><input v-model="passwordForm.current" type="password" autocomplete="current-password" /></label>
@@ -449,14 +449,19 @@ onMounted(async () => {
     <template v-else>
       <p v-if="notice" class="admin-notice">{{ notice }}</p>
       <p v-if="authError" class="admin-error">{{ authError }}</p>
-      <nav class="admin-tabs">
-        <button :class="{ on: tab === 'review' }" @click="openTab('review')">资料审核</button>
-        <button :class="{ on: tab === 'changes' }" @click="openTab('changes')">变更审批</button>
-        <button :class="{ on: tab === 'routes' }" @click="openTab('routes')">路线与照片</button>
-        <button :class="{ on: tab === 'sources' }" @click="openTab('sources')">数据来源</button>
-        <button :class="{ on: tab === 'feedback' }" @click="openTab('feedback')">乘客纠错</button>
-        <button :class="{ on: tab === 'accounts' }" @click="openTab('accounts')">账号与日志</button>
-      </nav>
+      <div class="admin-layout">
+        <nav class="admin-side" aria-label="后台功能">
+          <span class="admin-side-group">数据治理</span>
+          <button :class="{ on: tab === 'review' }" @click="openTab('review')">资料审核</button>
+          <button :class="{ on: tab === 'changes' }" @click="openTab('changes')">变更审批</button>
+          <button :class="{ on: tab === 'feedback' }" @click="openTab('feedback')">乘客纠错</button>
+          <span class="admin-side-group">内容与来源</span>
+          <button :class="{ on: tab === 'routes' }" @click="openTab('routes')">路线与照片</button>
+          <button :class="{ on: tab === 'sources' }" @click="openTab('sources')">数据来源</button>
+          <span class="admin-side-group">系统</span>
+          <button :class="{ on: tab === 'accounts' }" @click="openTab('accounts')">账号与日志</button>
+        </nav>
+        <div class="admin-main">
 
       <AdminReviewPanel v-if="tab === 'review'" />
 
@@ -737,6 +742,9 @@ onMounted(async () => {
           </table>
         </div>
       </div>
+      </div>
+      </div>
+
       <div v-if="previewPhoto" class="photo-mask" @click="previewPhoto = ''">
       <img :src="previewPhoto" alt="现场照片大图" />
       <span>点击任意位置关闭 · 该预览仅登录后台可见，未通过隐私审核不会出现在乘客端</span>
