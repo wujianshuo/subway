@@ -14,6 +14,7 @@ import {
   haversineMeters,
 } from '../services/locationModel'
 import type { Station } from '../types'
+import AppIcon from './ui/AppIcon.vue'
 import type { NearbyToilets, RouteStep } from '../types/nearby'
 
 declare global { interface Window { _AMapSecurityConfig?: { securityJsCode: string } } }
@@ -418,6 +419,13 @@ function matchesTab(item: ToiletEntry, tab: GenderTab) {
 
 const filteredEntries = computed(() => entries.value.filter((item) => matchesTab(item, activeTab.value)))
 
+/** 超出 500 米被剔除的候选总数，用于说明业务边界确实生效。 */
+const excludedTotal = computed(() => {
+  const data = nearby.value as any
+  const counts = data?.counts || {}
+  return (counts.outsideExcludedBeyondRadius || 0) + (data?.facilityExcludedBeyondRadius || 0)
+})
+
 /** 待核实点位的数量，用于向乘客说明筛选结果为空不等于没有厕所。 */
 const tabUnlabelledCount = computed(() => entries.value.filter((item) => !item.tagsConfirmed).length)
 
@@ -681,129 +689,218 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="workbench">
-    <div class="panel map-col">
-      <div class="panel-head">
-        <div>
-          <h2>{{ nearby ? nearby.station.station_name : '线路地图' }}</h2>
-          <p>沿途 24 站 · 点击站点检索 500 米内厕所</p>
+    <div class="wb-bar">
+      <div class="wb-bar-left">
+        <span class="line-chip">2 号线</span>
+        <h2 class="wb-title">{{ nearby ? nearby.station.station_name : '线路地图' }}</h2>
+        <span v-if="nearby" class="wb-order">第 {{ String(nearby.station.station_order).padStart(3, '0') }} 站</span>
+      </div>
+      <div class="wb-stats">
+        <div class="wb-stat">
+          <span class="u-caps">检索半径</span>
+          <b class="num">{{ nearby ? nearby.radiusMeters : 500 }}<small>m</small></b>
         </div>
-        <span class="pill">{{ filteredEntries.length }} 个点位</span>
+        <div class="wb-sep" aria-hidden="true"></div>
+        <div class="wb-stat">
+          <span class="u-caps">点位</span>
+          <b class="num">{{ entries.length }}</b>
+        </div>
+        <div class="wb-sep" aria-hidden="true"></div>
+        <div class="wb-stat">
+          <span class="u-caps">当前筛选</span>
+          <b class="num">{{ filteredEntries.length }}</b>
+        </div>
+        <div class="wb-sep" aria-hidden="true"></div>
+        <div class="wb-stat">
+          <span class="u-caps">超范围剔除</span>
+          <b class="num">{{ excludedTotal }}</b>
+        </div>
       </div>
-      <div class="map-shell">
-        <div ref="mapElement" class="map-canvas" />
-        <div v-if="mapError" class="map-placeholder"><strong>地图未就绪</strong><span>{{ mapError }}</span></div>
-        <div v-else-if="!mapReady" class="map-placeholder">正在加载高德地图……</div>
-      </div>
-      <p class="map-footnote">站点坐标由高德解析、尚未实地核实；站内厕所不以站点中心点作为导航目标。</p>
     </div>
 
-    <div class="panel list-col">
-      <div class="panel-head">
-        <div><h2>厕所清单</h2><p>站内优先，组内按距离升序</p></div>
-        <span class="pill">{{ filteredEntries.length }}</span>
+    <div class="wb-grid">
+      <div class="panel map-col">
+        <div class="map-shell">
+          <div ref="mapElement" class="map-canvas" />
+          <div v-if="mapError" class="map-placeholder">
+            <AppIcon name="alert" :size="26" />
+            <strong>地图未就绪</strong>
+            <span>{{ mapError }}</span>
+          </div>
+          <div v-else-if="!mapReady" class="map-placeholder">
+            <span class="sk sk-line w-40" />
+            <span>正在加载高德地图……</span>
+          </div>
+
+          <div class="map-legend" aria-hidden="true">
+            <span><i class="lg-dot lg-station"></i>车站</span>
+            <span><i class="lg-dot lg-in"></i>站内设施</span>
+            <span><i class="lg-dot lg-out"></i>站外设施</span>
+            <span><i class="lg-ring"></i>500 米范围</span>
+          </div>
+
+          <div class="map-tools">
+            <button class="icon-btn" :class="{ on: centerLocked }" :title="centerLocked ? '中心锁定中，点击暂停' : '点击开启中心锁定'" @click="toggleCenterLock">
+              <AppIcon name="target" :size="15" />
+              <span>{{ centerLocked ? '锁定中' : '未锁定' }}</span>
+            </button>
+            <button class="icon-btn" title="把地图移回所选站点" @click="focusStation()">
+              <AppIcon name="compass" :size="15" />
+            </button>
+          </div>
+        </div>
+
+        <div class="map-caption">
+          <AppIcon name="info" :size="14" />
+          <span>
+            导航起点固定为所选地铁站坐标（尚未实地核实）；站内厕所不以站点中心点作为导航目标。
+            {{ centerHint }}
+          </span>
+        </div>
       </div>
 
-      <div v-if="nearbyLoading" class="state-block">正在检索该站 500 米内的厕所……</div>
-      <div v-else-if="nearbyError" class="state-block error">{{ nearbyError }}</div>
-      <template v-else-if="nearby">
-        <div class="gender-tabs" role="tablist">
-          <button
-            v-for="tab in genderTabs"
-            :key="tab.key"
-            class="gender-tab"
-            :class="{ active: activeTab === tab.key }"
-            role="tab"
-            @click="selectTab(tab.key)"
-          >{{ tab.label }}<span>{{ tabCount(tab.key) }}</span></button>
+      <div class="panel list-col">
+        <div class="panel-head">
+          <div><h2>厕所清单</h2><p>站内优先，组内按距站点直线距离升序</p></div>
+          <span class="badge badge-neutral">{{ filteredEntries.length }}</span>
         </div>
-        <p class="center-hint">
-          {{ centerHint || '地图中心已锁定为所选站点，拖动后 3 秒自动回位。' }}
-          <button class="link-button" @click="toggleCenterLock">{{ centerLocked ? '暂停锁定' : '开启锁定' }}</button>
-        </p>
-        <p v-if="positionNote" class="position-note">{{ positionNote }}</p>
-        <div v-if="!filteredEntries.length" class="state-block">
-          <strong v-if="!entries.length">该站暂无已核实的厕所信息</strong>
-          <strong v-else>这个筛选条件下没有点位</strong>
-          <p v-if="!entries.length">
-            没有查到记录不等于该站没有厕所。当前还没有完成实地核实，
-            请以下面高德地图参考点位和车站现场导向标识为准。
-          </p>
-          <p v-else>换一个标签试试，或改选相邻站点。</p>
-          <p v-if="tabUnlabelledCount">另有 {{ tabUnlabelledCount }} 个点位类型待核实，不参与性别筛选。</p>
+
+        <div v-if="nearbyLoading" class="card-body sk-list">
+          <div v-for="n in 4" :key="n" class="sk sk-block" />
         </div>
-        <div v-else class="entry-list">
-          <article v-for="item in filteredEntries" :key="item.key" class="entry" :class="{ expanded: expandedKey === item.key }">
-            <button class="entry-head" @click="toggleEntry(item)">
-              <span class="scope-tag" :class="scopeClass(item.scope)">{{ item.scopeLabel }}</span>
-              <span class="entry-main">
-                <strong>{{ item.name }}</strong>
-                <small>{{ item.address || '位置待确认' }}</small>
-                <small class="entry-tags">
-                  <template v-if="tagLabels(item).length">{{ tagLabels(item).join(' · ') }}</template>
-                  <template v-else>类型待核实</template>
-                </small>
-              </span>
-                              <span class="entry-dist">
-<template v-if="item.stationMeters !== null">距站 {{ item.stationMeters }} 米</template>
-<template v-else-if="item.longitude !== null">距站待算</template>
-<template v-else>无坐标</template>
-<small v-if="item.userMeters !== null">距你 {{ item.userMeters }} 米</small>
-</span>
-            </button>
-            <div v-if="expandedKey === item.key" class="entry-body">
-              <p class="scope-basis">{{ item.scopeBasis }} · 来源 {{ item.origin }}</p>
-              <div v-if="routeTarget === item.name && routeSteps.length" class="route-steps">
-                <p class="route-total">{{ routeSummary }}</p>
-                <ol>
-                  <li v-for="(step, index) in routeSteps" :key="index">
-                    <span class="step-no">{{ index + 1 }}</span>
-                    <span class="step-text">{{ step.instruction }}</span>
-                    <span class="step-dist">{{ step.distance >= 1000 ? (step.distance / 1000).toFixed(1) + ' km' : Math.round(step.distance) + ' m' }}</span>
-                  </li>
-                </ol>
-              </div>
-              <div v-else-if="manualGuide && routeTarget === item.name" class="manual-guide">
-                <strong>站内指引</strong>
-                <p>{{ manualGuide }}</p>
-                <small>来自历史公开资料，暂无精准坐标；请按描述到站内核对，现场以导向标识为准。</small>
-              </div>
-              <div v-if="item.media.length" class="media-strip">
-                <figure v-for="shot in item.media" :key="shot.assetId">
-                  <img :src="shot.url" :alt="shot.caption || item.name" />
-                  <figcaption v-if="shot.caption">{{ shot.caption }}</figcaption>
-                  <p v-if="shot.license" class="media-attribution">
-                    <a v-if="shot.pageUrl" :href="shot.pageUrl" target="_blank" rel="noreferrer">{{ shot.license }}</a>
-                    <span v-else>{{ shot.license }}</span>
-                    <span v-if="shot.artist"> · {{ shot.artist }}</span>
-                  </p>
-                </figure>
-              </div>
-              <p v-else class="fine-print">暂无现场照片。</p>
-              <div class="entry-actions">
-                <button class="btn-primary" :disabled="guidanceBusy" @click.stop="askGuidance(item)">{{ guidanceBusy ? '生成中…' : 'AI 地图指引' }}</button>
-                <button
-                  v-if="canNavigate(item) && item.longitude !== null && item.latitude !== null"
-                  class="btn-ghost"
-                  @click.stop="openEntryInAmapApp(item)"
-                >{{ precisionNavAllowed(item) ? '高德APP导航' : '导航到地图标注点' }}</button>
-                <button
-                  v-if="canNavigate(item) && item.longitude !== null && item.latitude !== null"
-                  class="btn-ghost"
-                  @click.stop="openEntryInAmapWeb(item)"
-                >网页步行导航</button>
-                <button v-else-if="item.longitude !== null" class="btn-ghost" disabled>不可导航</button>
-              </div>
-              <p class="nav-note">{{ eligibilityLabel(item) }} · {{ navHint(item) }}</p>
-              <p v-if="navHintText" class="nav-note">{{ navHintText }}</p>
-              <div v-if="guidanceText" class="guidance-box">
-                <p>{{ guidanceText }}</p>
-                <small>来源：{{ guidanceBy }} · 以现场标识为准</small>
-              </div>
+        <div v-else-if="nearbyError" class="card-body">
+          <div class="notice notice-danger">
+            <AppIcon name="alert" :size="15" /><span>{{ nearbyError }}</span>
+          </div>
+        </div>
+        <template v-else-if="nearby">
+          <div class="filter-strip">
+            <div class="gender-tabs" role="tablist">
+              <button
+                v-for="tab in genderTabs"
+                :key="tab.key"
+                class="gender-tab"
+                :class="{ active: activeTab === tab.key }"
+                role="tab"
+                :aria-selected="activeTab === tab.key"
+                @click="selectTab(tab.key)"
+              >{{ tab.label }}<span class="num">{{ tabCount(tab.key) }}</span></button>
             </div>
-          </article>
+            <p v-if="positionNote" class="position-note">
+              <AppIcon name="pin" :size="13" /> {{ positionNote }}
+            </p>
+          </div>
+
+          <div v-if="!filteredEntries.length" class="empty-state">
+            <AppIcon class="empty-icon" name="inbox" :size="32" />
+            <strong v-if="!entries.length">该站暂无已核实的厕所信息</strong>
+            <strong v-else>这个筛选条件下没有点位</strong>
+            <p v-if="!entries.length">
+              没有查到记录不等于该站没有厕所。当前尚未完成实地核实，
+              请以高德参考点位与车站现场导向标识为准。
+            </p>
+            <p v-else>换一个标签试试，或改选相邻站点。</p>
+            <p v-if="tabUnlabelledCount" class="fine-print">
+              另有 {{ tabUnlabelledCount }} 个点位类型待核实，不参与性别筛选。
+            </p>
+          </div>
+
+          <div v-else class="entry-list">
+            <article v-for="item in filteredEntries" :key="item.key" class="entry" :class="{ expanded: expandedKey === item.key }">
+              <button class="entry-head" @click="toggleEntry(item)">
+                <span class="scope-tag" :class="scopeClass(item.scope)">{{ item.scopeLabel }}</span>
+                <span class="entry-main">
+                  <strong>{{ item.name }}</strong>
+                  <small>{{ item.address || '位置待确认' }}</small>
+                  <small class="entry-tags">
+                    <template v-if="tagLabels(item).length">{{ tagLabels(item).join(' · ') }}</template>
+                    <template v-else>类型待核实</template>
+                  </small>
+                </span>
+                <span class="entry-dist">
+                  <b v-if="item.stationMeters !== null" class="num">{{ item.stationMeters }}<small>m</small></b>
+                  <b v-else-if="item.longitude !== null" class="num">—</b>
+                  <b v-else class="num muted">无坐标</b>
+                  <small v-if="item.userMeters !== null" class="num">距你 {{ item.userMeters }}m</small>
+                  <small v-else>距你未获取</small>
+                </span>
+              </button>
+
+              <div v-if="expandedKey === item.key" class="entry-body">
+                <p class="scope-basis">{{ item.scopeBasis }} · 来源 {{ item.origin }}</p>
+
+                <div v-if="routeTarget === item.name && routeSteps.length" class="route-steps">
+                  <p class="route-total">
+                    <AppIcon name="walk" :size="14" /> {{ routeSummary }}
+                  </p>
+                  <ol>
+                    <li v-for="(step, index) in routeSteps" :key="index">
+                      <span class="step-no">{{ index + 1 }}</span>
+                      <span class="step-text">{{ step.instruction }}</span>
+                      <span class="step-dist num">{{ step.distance >= 1000 ? (step.distance / 1000).toFixed(1) + ' km' : Math.round(step.distance) + ' m' }}</span>
+                    </li>
+                  </ol>
+                </div>
+                <div v-else-if="routeError && routeTarget === item.name" class="notice notice-warn">
+                  <AppIcon name="alert" :size="14" /><span>{{ routeError }}</span>
+                </div>
+                <div v-else-if="manualGuide && routeTarget === item.name" class="manual-guide">
+                  <strong>站内指引</strong>
+                  <p>{{ manualGuide }}</p>
+                  <small>来自历史公开资料，暂无精准坐标；请按描述到站内核对，现场以导向标识为准。</small>
+                </div>
+
+                <div v-if="item.media.length" class="media-strip">
+                  <figure v-for="shot in item.media" :key="shot.assetId">
+                    <img :src="shot.url" :alt="shot.caption || item.name" />
+                    <figcaption v-if="shot.caption">{{ shot.caption }}</figcaption>
+                    <p v-if="shot.license" class="media-attribution">
+                      <a v-if="shot.pageUrl" :href="shot.pageUrl" target="_blank" rel="noreferrer">{{ shot.license }}</a>
+                      <span v-else>{{ shot.license }}</span>
+                      <span v-if="shot.artist"> · {{ shot.artist }}</span>
+                    </p>
+                  </figure>
+                </div>
+                <p v-else class="fine-print">暂无现场照片。</p>
+
+                <div class="entry-actions">
+                  <button class="primary-button btn-sm" :disabled="guidanceBusy" @click.stop="askGuidance(item)">
+                    <AppIcon name="gauge" :size="14" /> {{ guidanceBusy ? '生成中…' : '地图指引' }}
+                  </button>
+                  <button
+                    v-if="canNavigate(item) && item.longitude !== null && item.latitude !== null"
+                    class="secondary-button btn-sm"
+                    @click.stop="openEntryInAmapApp(item)"
+                  >
+                    <AppIcon name="phone" :size="14" /> {{ precisionNavAllowed(item) ? '高德APP导航' : '导航到标注点' }}
+                  </button>
+                  <button
+                    v-if="canNavigate(item) && item.longitude !== null && item.latitude !== null"
+                    class="ghost-button btn-sm"
+                    @click.stop="openEntryInAmapWeb(item)"
+                  ><AppIcon name="walk" :size="14" /> 网页步行</button>
+                  <button v-else-if="item.longitude !== null" class="ghost-button btn-sm" disabled>
+                    <AppIcon name="alert" :size="14" /> 不可导航
+                  </button>
+                </div>
+
+                <p class="nav-note">{{ eligibilityLabel(item) }} · {{ navHint(item) }}</p>
+                <p v-if="navHintText" class="nav-note notice notice-info">{{ navHintText }}</p>
+
+                <div v-if="guidanceText" class="guidance-box">
+                  <p>{{ guidanceText }}</p>
+                  <small>来源：{{ guidanceBy }} · 以现场标识为准</small>
+                </div>
+              </div>
+            </article>
+          </div>
+        </template>
+        <div v-else class="empty-state">
+          <AppIcon class="empty-icon" name="list" :size="32" />
+          <strong>还没有选择车站</strong>
+          <span>点击左侧车站列表，或地图上的站点圆点开始查询。</span>
         </div>
-      </template>
-      <div v-else class="state-block">点击上方站点编号，或地图上的站点圆点开始查询。</div>
+      </div>
     </div>
   </section>
 </template>

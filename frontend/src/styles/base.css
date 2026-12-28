@@ -1,0 +1,60 @@
+/* ============================================================
+   基础层：重置、排版、可访问性焦点、滚动条
+   ============================================================ */
+
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; }
+
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--ink-800);
+  background: var(--surface-page);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100vh;
+}
+
+h1, h2, h3, h4 { font-weight: 620; line-height: var(--lh-tight); color: var(--ink-900); letter-spacing: -.011em; }
+h1 { font-size: var(--fs-h1); }
+h2 { font-size: var(--fs-h2); }
+h3 { font-size: var(--fs-h3); }
+
+p { text-wrap: pretty; }
+a { color: var(--brand-600); text-underline-offset: 2px; }
+a:hover { color: var(--brand-700); }
+button, input, select, textarea { font: inherit; color: inherit; }
+
+/* 只保留键盘可达的焦点环，鼠标点击不出现蓝框 */
+:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; border-radius: var(--r-xs); }
+
+.num, .tnum, time, code, dt dd { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+code, .mono { font-family: var(--font-mono); font-size: .92em; }
+::selection { background: var(--brand-100); color: var(--brand-700); }
+
+/* 细滚动条，贴合仪表风格 */
+* { scrollbar-width: thin; scrollbar-color: var(--ink-300) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb { background: var(--ink-300); border: 3px solid transparent; background-clip: content-box; border-radius: var(--r-pill); }
+*::-webkit-scrollbar-thumb:hover { background-color: var(--ink-400); }
+
+/* 工具类 */
+.u-muted { color: var(--ink-500); }
+.u-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u-stack { display: flex; flex-direction: column; gap: var(--s-2); }
+.u-row { display: flex; align-items: center; gap: var(--s-2); }
+.u-between { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.u-wrap { flex-wrap: wrap; }
+.u-caps { font-size: var(--fs-2xs); letter-spacing: .09em; text-transform: uppercase; font-weight: 600; color: var(--ink-500); }
