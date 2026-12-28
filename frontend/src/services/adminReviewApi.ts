@@ -1,9 +1,23 @@
 import axios from 'axios'
 
-const http = axios.create({ baseURL: '/api/v1', timeout: 15000 })
+const http = axios.create({ baseURL: '/api/v1', timeout: 15000, withCredentials: true })
 
-function adminConfig(token: string) {
-  return { headers: { 'X-Admin-Token': token } }
+let csrfToken = ''
+export function setReviewCsrfToken(token: string) { csrfToken = token }
+http.interceptors.request.use((config) => {
+  if (csrfToken) config.headers['X-CSRF-Token'] = csrfToken
+  return config
+})
+http.interceptors.response.use((response) => {
+  const data = response.data as unknown as Record<string, unknown> | undefined
+  if (data && typeof data.csrfToken === 'string' && data.csrfToken) setReviewCsrfToken(data.csrfToken)
+  return response
+})
+
+
+
+function adminConfig() {
+  return { headers: {} }
 }
 
 export interface AdminSession {
@@ -25,12 +39,14 @@ export function describeError(cause: unknown, fallback: string) {
 
 export async function adminLogin(username: string, password: string): Promise<AdminSession> {
   const response = await http.post<AdminSession>('/admin/auth/login', { username, password })
-  return response.data
+  const data = response.data as unknown as Record<string, unknown>
+  if (typeof data.csrfToken === 'string' && data.csrfToken) setReviewCsrfToken(data.csrfToken)
+  return { ...response.data, token: 'cookie-session' } as AdminSession
 }
 
-export async function adminLogout(token: string) {
+export async function adminLogout() {
   try {
-    await http.post('/admin/auth/logout', {}, adminConfig(token))
+    await http.post('/admin/auth/logout', {}, adminConfig())
   } catch {
     /* 令牌由浏览器侧持有，后端报错不影响本地退出 */
   }
@@ -63,14 +79,14 @@ export interface DraftFacility {
   stationName: string
 }
 
-export async function getReviewFragments(token: string) {
+export async function getReviewFragments(_token: string) {
   const response = await http.get<{ items: ReviewFragment[]; total: number; page: number; size: number }>(
-    '/admin/review/fragments', adminConfig(token),
+    '/admin/review/fragments', adminConfig(),
   )
   return response.data
 }
 
-export async function decideReviewFragment(token: string, fragmentId: number, payload: {
+export async function decideReviewFragment(_token: string, fragmentId: number, payload: {
   action: 'CREATE_FACILITY' | 'EXCLUDE' | 'NEEDS_SPLIT'
   facilityType?: string
   facilityName?: string
@@ -78,35 +94,35 @@ export async function decideReviewFragment(token: string, fragmentId: number, pa
   reviewer: string
   note?: string
 }) {
-  const response = await http.post(`/admin/review/fragments/${fragmentId}/decision`, payload, adminConfig(token))
+  const response = await http.post(`/admin/review/fragments/${fragmentId}/decision`, payload, adminConfig())
   return response.data
 }
 
-export async function splitReviewFragment(token: string, fragmentId: number, parts: string[], reviewer: string, note: string) {
+export async function splitReviewFragment(_token: string, fragmentId: number, parts: string[], reviewer: string, note: string) {
   const response = await http.post(
-    `/admin/review/fragments/${fragmentId}/split`, { parts, reviewer, note }, adminConfig(token),
+    `/admin/review/fragments/${fragmentId}/split`, { parts, reviewer, note }, adminConfig(),
   )
   return response.data
 }
 
-export async function getDraftFacilities(token: string) {
-  const response = await http.get<DraftFacility[]>('/admin/review/facilities', adminConfig(token))
+export async function getDraftFacilities(_token: string) {
+  const response = await http.get<DraftFacility[]>('/admin/review/facilities', adminConfig())
   return response.data
 }
 
-export async function publishDraftFacility(token: string, facilityId: number, reviewer: string, verificationNote: string) {
+export async function publishDraftFacility(_token: string, facilityId: number, reviewer: string, verificationNote: string) {
   const response = await http.post(
     `/admin/review/facilities/${facilityId}/publish`,
     { reviewer, verificationNote, confirmedCurrent: true },
-    adminConfig(token),
+    adminConfig(),
   )
   return response.data
 }
 
 import type { StationGeoSummary, StationCoordSaveSummary } from '../types/nearby'
 
-export async function geocodeStations(token: string, apply: boolean): Promise<StationGeoSummary> {
-  const response = await http.post<StationGeoSummary>('/admin/geo/stations', { apply }, adminConfig(token))
+export async function geocodeStations(_token: string, apply: boolean): Promise<StationGeoSummary> {
+  const response = await http.post<StationGeoSummary>('/admin/geo/stations', { apply }, adminConfig())
   return response.data
 }
 
@@ -115,20 +131,20 @@ export interface StationCoordinatePayload {
   items: { stationId: number; longitude: number; latitude: number }[]
 }
 
-export async function saveStationCoordinates(token: string, payload: StationCoordinatePayload): Promise<StationCoordSaveSummary> {
+export async function saveStationCoordinates(_token: string, payload: StationCoordinatePayload): Promise<StationCoordSaveSummary> {
   const response = await http.post<StationCoordSaveSummary>(
-    '/admin/geo/stations/coordinates', payload, adminConfig(token),
+    '/admin/geo/stations/coordinates', payload, adminConfig(),
   )
   return response.data
 }
 
 export async function changeAdminPassword(
-  token: string, oldPassword: string, newPassword: string,
+  _token: string, oldPassword: string, newPassword: string,
 ): Promise<{ changed: boolean; username: string; sessionsInvalidated: boolean }> {
   const response = await http.post(
     '/admin/auth/change-password',
     { oldPassword, newPassword },
-    adminConfig(token),
+    adminConfig(),
   )
   return response.data
 }
@@ -141,26 +157,26 @@ export interface ToiletMediaItem {
   url: string
 }
 
-export async function uploadToiletMedia(token: string, targetKey: string, file: File, caption: string, sourceNote: string) {
+export async function uploadToiletMedia(_token: string, targetKey: string, file: File, caption: string, sourceNote: string) {
   const form = new FormData()
   form.append('targetKey', targetKey)
   form.append('file', file)
   if (caption) form.append('caption', caption)
   if (sourceNote) form.append('sourceNote', sourceNote)
-  const response = await http.post('/admin/media', form, { headers: { 'X-Admin-Token': token } })
+  const response = await http.post('/admin/media', form, adminConfig())
   return response.data as { assetId: number; reviewStatus: string; message: string }
 }
 
-export async function listToiletMedia(token: string, targetKey: string): Promise<ToiletMediaItem[]> {
+export async function listToiletMedia(_token: string, targetKey: string): Promise<ToiletMediaItem[]> {
   const response = await http.get<{ items: ToiletMediaItem[] }>('/admin/media', {
     params: { targetKey },
-    ...adminConfig(token),
+    ...adminConfig(),
   })
   return response.data.items
 }
 
-export async function approveToiletMedia(token: string, assetId: number, reviewer: string) {
-  const response = await http.post('/admin/media/' + assetId + '/approve', { reviewer }, adminConfig(token))
+export async function approveToiletMedia(_token: string, assetId: number, reviewer: string) {
+  const response = await http.post('/admin/media/' + assetId + '/approve', { reviewer }, adminConfig())
   return response.data
 }
 
@@ -176,18 +192,18 @@ export interface CommonsImageItem {
   licenseFree: boolean
 }
 
-export async function searchCommonsImages(token: string, keyword: string): Promise<CommonsImageItem[]> {
+export async function searchCommonsImages(_token: string, keyword: string): Promise<CommonsImageItem[]> {
   const response = await http.get<{ items: CommonsImageItem[] }>('/admin/images/search', {
     params: { q: keyword },
-    ...adminConfig(token),
+    ...adminConfig(),
   })
   return response.data.items
 }
 
 export async function importCommonsImage(
-  token: string,
+  _token: string,
   payload: { targetKey: string; title: string; caption?: string },
 ) {
-  const response = await http.post('/admin/images/import', payload, adminConfig(token))
+  const response = await http.post('/admin/images/import', payload, adminConfig())
   return response.data as { assetId: number; license: string; message: string }
 }

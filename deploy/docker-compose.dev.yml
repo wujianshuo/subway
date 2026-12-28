@@ -1,0 +1,11 @@
+# 开发环境覆盖文件：把数据库与后端端口发布到本机，供 crawler、IDE 直连和本机浏览器验收。
+# 生产部署只用 docker-compose.yml，不加载本文件，数据库和应用端口都不对外。
+# 后端映射到宿主 18080，避免和本机直接跑的 spring-boot:run（默认占 8080）抢端口。
+# 用法：docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml --env-file deploy/.env up -d
+services:
+  mysql:
+    ports:
+      - "3307:3306"
+  backend:
+    ports:
+      - "18080:8080"

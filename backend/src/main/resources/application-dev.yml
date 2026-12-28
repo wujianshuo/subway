@@ -1,0 +1,13 @@
+# 开发环境：允许本机明文 HTTP 登录，便于本地调试。
+app:
+  environment: dev
+  admin:
+    # 本机没有 HTTPS，登录 Cookie 不要求 Secure；生产 profile 会强制为 true。
+    cookie-secure: false
+  rate-limit:
+    enabled: true
+    # 阈值统一由 RATE_LIMIT_* 环境变量控制（见 application.yml）。
+    # profile 里不再写死数值，否则会把环境变量覆盖掉，压测和调参都会失效。
+logging:
+  level:
+    cn.metro2.toilet: DEBUG

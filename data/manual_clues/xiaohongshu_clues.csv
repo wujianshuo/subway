@@ -1,0 +1,3 @@
+clue_id,found_date,station_guess,station_code,claim_type,summary,original_snippet,author_handle,note_url,published_date,collector,verify_priority,notes
+EXAMPLE-001,2026-12-24,昌岗,GZ2-009,CLAIM_LOCATION_WRONG,摘录示例：有用户说昌岗站厕所位置描述与实际不符,"示例引用（不超过2句原文）："跟着指引走到B出口找不到"",示例昵称,https://www.xiaohongshu.com/explore/xxxxxxxx,2026-12-20,摘录人,HIGH,示例行仅供说明格式，正式使用请删除
+EXAMPLE-002,2026-12-24,不确定,,CLAIM_CLOSED,摘录示例：有用户提到某站厕所正在检修,,示例昵称2,https://www.xiaohongshu.com/explore/yyyyyyyy,2026-12-22,摘录人,MEDIUM,无站名时 station_code 留空

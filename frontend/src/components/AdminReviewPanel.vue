@@ -260,14 +260,13 @@ async function login() {
 }
 
 async function logout() {
-  const current = token.value.trim()
   token.value = ''
   window.sessionStorage.removeItem(SESSION_KEY)
   fragments.value = []
   drafts.value = []
   total.value = 0
   notice.value = '已退出登录。'
-  if (current) await adminLogout(current)
+  await adminLogout()
 }
 
 async function loadData() {

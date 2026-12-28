@@ -2,7 +2,17 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
 import { getNearbyToilets, requestGuidance } from '../services/api'
-import { haversineMeters, locateUser, searchNearbyToilets, type BrowserPoi } from '../services/amapBrowser'
+import { amapH5RouteUrl, amapNavigationUrl } from '../utils/display'
+import { searchNearbyToilets, wgs84ToGcj02, type BrowserPoi } from '../services/amapBrowser'
+import { GENDER_TABS, matchesTab as matchesTagTab, tagLabels, type GenderTab } from '../services/facilityTags'
+import { BUILDING_CANDIDATE, NOT_NAVIGABLE, POI_REFERENCE_ONLY, canNavigate, eligibilityLabel, precisionNavAllowed, navHint } from '../services/navEligibility'
+import {
+  NavigationOriginState,
+  RECENTER_DELAY_MS,
+  RECENTER_TOLERANCE_METERS,
+  SEARCH_RADIUS_METERS,
+  haversineMeters,
+} from '../services/locationModel'
 import type { Station } from '../types'
 import type { NearbyToilets, RouteStep } from '../types/nearby'
 
@@ -23,6 +33,7 @@ const routeSteps = ref<RouteStep[]>([])
 const routeSummary = ref('')
 const routeTarget = ref('')
 const routeError = ref('')
+
 interface ToiletEntry {
   key: string
   name: string
@@ -32,21 +43,27 @@ interface ToiletEntry {
   scopeBasis: string
   longitude: number | null
   latitude: number | null
-  distance: number | null
+  /** 距所选地铁站的直线距离，500 米业务边界按这个值判定。 */
+  stationMeters: number | null
+  /** 距手机定位的直线距离，取不到定位时为 null，页面显示"未获取定位"。 */
+  userMeters: number | null
+  tags: string[]
+  tagsConfirmed: boolean
+  navEligibility: string
   origin: string
-  genders: string[]
   media: { assetId: number; caption: string | null; url: string; sourceNote?: string; license?: string; artist?: string; pageUrl?: string }[]
 }
 
 const entries = ref<ToiletEntry[]>([])
-const reference = ref<[number, number] | null>(null)
+const originState = new NavigationOriginState()
 const positionNote = ref('')
-const positionSource = ref('')
+const deviceFix = ref<{ at: number; accuracyMeters: number | null } | null>(null)
 const expandedKey = ref('')
 const guidanceText = ref('')
 const manualGuide = ref('')
 const guidanceBy = ref('')
 const guidanceBusy = ref(false)
+const navHintText = ref('')
 
 let mapInstance: any = null
 let AMapRef: any = null
@@ -55,6 +72,8 @@ let stationOverlays: any[] = []
 let toiletMarkers: any[] = []
 let lineOverlay: any = null
 let radiusCircle: any = null
+let deviceMarker: any = null
+let recenterTimer: number | null = null
 let lastLoadedStation: number | null = null
 
 /** JS API 2.0 的步行插件要显式 plugin() 加载，实例方法名是 search 而不是 route。 */
@@ -72,40 +91,50 @@ function coordinates(station: Station) {
   return [Number(station.longitude), Number(station.latitude)] as [number, number]
 }
 
+/** 程序化改中心时挡住 moveend，避免地图自己把自己标记成用户拖动。 */
+function moveMapProgrammatically(action: () => void) {
+  originState.beginProgrammaticMove()
+  try {
+    action()
+  } finally {
+    window.setTimeout(() => originState.endProgrammaticMove(), 350)
+  }
+}
+
 async function initMap() {
   const key = import.meta.env.VITE_AMAP_WEB_KEY
   const securityCode = import.meta.env.VITE_AMAP_SECURITY_CODE
   if (!key || !securityCode) {
-    mapError.value = '尚未配置高德地图 Key / 安全密钥，请检查 frontend/.env.local。'
+    mapError.value = '尚未配置高德地图 Key / 安全密钥，请填写 frontend/.env.local 后重新构建。'
     return
   }
   try {
     window._AMapSecurityConfig = { securityJsCode: securityCode }
-    AMapRef = await AMapLoader.load({
-      key,
-      version: '2.0',
-      plugins: ['AMap.Walking', 'AMap.Scale', 'AMap.ToolBar'],
-    })
+    AMapRef = await AMapLoader.load({ key, version: '2.0', plugins: ['AMap.Walking', 'AMap.Scale', 'AMap.ToolBar'] })
     if (!mapElement.value) return
     mapInstance = new AMapRef.Map(mapElement.value, { zoom: 10, center: [113.2644, 23.1291], viewMode: '2D' })
     mapInstance.addControl(new AMapRef.Scale())
     mapInstance.addControl(new AMapRef.ToolBar({ position: 'RB' }))
     await ensureWalking()
-  if (import.meta.env.DEV) {
-    (window as unknown as Record<string, unknown>).__metro2Map = mapInstance
-  }
-
-    mapInstance.on('dragstart', clearRecenter)
-    mapInstance.on('movestart', clearRecenter)
-    mapInstance.on('dragend', scheduleRecenter)
-    mapInstance.on('zoomend', scheduleRecenter)
-    mapInstance.on('moveend', scheduleRecenter)
+    if (import.meta.env.DEV) {
+      (window as unknown as Record<string, unknown>).__metro2Map = mapInstance
+    }
+    mapInstance.on('dragend', onMapMovedByUser)
+    mapInstance.on('zoomend', onMapMovedByUser)
+    mapInstance.on('moveend', onMapMovedByUser)
     mapReady.value = true
     renderLine()
     if (props.selectedStationId !== null) await loadNearby(props.selectedStationId)
   } catch (error) {
     mapError.value = error instanceof Error ? error.message : '高德地图加载失败'
   }
+}
+
+function onMapMovedByUser() {
+  if (!mapInstance || originState.isProgrammaticMove()) return
+  const center = mapInstance.getCenter()
+  originState.setMapCenter({ longitude: Number(center.getLng()), latitude: Number(center.getLat()) }, { manual: true })
+  scheduleRecenter()
 }
 
 function removeOverlays(list: any[]) {
@@ -128,15 +157,7 @@ function renderLine() {
   }
   mapError.value = ''
   const path = usable.map((station) => coordinates(station) as [number, number])
-  lineOverlay = new AMapRef.Polyline({
-    path,
-    strokeColor: '#1f6fb2',
-    strokeWeight: 6,
-    strokeOpacity: 0.85,
-    showArrow: true,
-    lineJoin: 'round',
-    bubble: true,
-  })
+  lineOverlay = new AMapRef.Polyline({ path, strokeColor: '#1f6fb2', strokeWeight: 6, strokeOpacity: 0.85, showArrow: true, lineJoin: 'round', bubble: true })
   mapInstance.add(lineOverlay)
   usable.forEach((station) => {
     const point = coordinates(station) as [number, number]
@@ -153,30 +174,151 @@ function renderLine() {
       offset: new AMapRef.Pixel(12, -6),
       style: { background: 'transparent', border: 'none', color: '#1d3f5c', fontSize: '11px', padding: '0', whiteSpace: 'nowrap' },
     })
-    marker.on('click', () => emit('select-station', station.id))
+    marker.on('click', () => {
+      originState.cancelManualInteraction()
+      emit('select-station', station.id)
+    })
     mapInstance.add(marker)
     mapInstance.add(label)
     stationOverlays.push(marker, label)
   })
-  const anchor = stationCenter()
-  if (anchor) {
-    mapInstance.setZoomAndCenter(14, anchor)
-  } else {
-    mapInstance.setFitView(null, false, [40, 60, 40, 60])
+  focusStation()
+}
+
+/** 把地图中心固定到所选站点。 */
+function focusStation(zoom = 15) {
+  const anchor = originState.searchCenter()
+  if (!mapInstance || !anchor) return
+  moveMapProgrammatically(() => mapInstance.setZoomAndCenter(zoom, [anchor.longitude, anchor.latitude]))
+}
+
+function clearRecenterTimer() {
+  if (recenterTimer !== null) {
+    window.clearTimeout(recenterTimer)
+    recenterTimer = null
   }
+}
+
+/** 手动移动后 3 秒检查一次：中心仍不在站点容差内就自动回位。计时可被取消。 */
+function scheduleRecenter() {
+  if (!centerLocked.value) return
+  clearRecenterTimer()
+  recenterTimer = window.setTimeout(() => {
+    recenterTimer = null
+    if (!originState.shouldRecenter(Date.now())) return
+    centerHint.value = '地图已自动回到所选站点中心（' + RECENTER_DELAY_MS / 1000 + ' 秒规则，容差 ' + RECENTER_TOLERANCE_METERS + ' 米）。'
+    focusStation(mapInstance ? mapInstance.getZoom() : 15)
+  }, RECENTER_DELAY_MS)
+}
+
+/**
+ * 站点锚点绑定。当前 24 站坐标来自高德 POI、尚未实地核实，也没有核实过的地理围栏，
+ * 因此一律按站点固定坐标作为导航起点与检索圆心，不用 GPS 判断用户在不在站内。
+ */
+function bindSelectedStation() {
+  const station = props.stations.find((item) => item.id === props.selectedStationId)
+  const point = station ? coordinates(station) : null
+  if (!station || !point) {
+    originState.setStation(null)
+    return
+  }
+  originState.setStation({
+    stationId: station.id,
+    stationName: station.stationName,
+    longitude: point[0],
+    latitude: point[1],
+    verified: false,
+    geofenceRadiusMeters: null,
+    entrance: null,
+  })
+}
+
+function clearRecenterHint() {
+  centerHint.value = ''
+}
+
+const centerLocked = ref(true)
+const centerHint = ref('')
+
+/** 只采集手机真实位置，不参与导航起点与 500 米判定。 */
+async function captureDevice() {
+  const anchor = originState.searchCenter()
+  if (!anchor) {
+    positionNote.value = '未选择站点，暂不请求定位。'
+    return
+  }
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    positionNote.value = '该浏览器不支持定位，距离一律按地铁站计算。'
+    originState.setDeviceLocation(null)
+    return
+  }
+  await new Promise<void>((resolve) => {
+    let settled = false
+    const done = (note: string, fix: { longitude: number; latitude: number; accuracyMeters: number } | null) => {
+      if (settled) return
+      settled = true
+      if (fix) {
+        originState.setDeviceLocation({
+          longitude: fix.longitude,
+          latitude: fix.latitude,
+          accuracyMeters: fix.accuracyMeters ?? null,
+          capturedAt: Date.now(),
+          coordinateSystem: 'GCJ02',
+        })
+        deviceFix.value = { at: Date.now(), accuracyMeters: fix?.accuracyMeters ?? null }
+        renderDeviceMarker(fix)
+      } else {
+        originState.setDeviceLocation(null)
+        deviceFix.value = null
+      }
+      positionNote.value = note
+      resolve()
+    }
+    const timer = window.setTimeout(() => done("定位超时，距离按地铁站计算。", null), 8000)
+    navigator.geolocation.getCurrentPosition(
+      (coords) => {
+        window.clearTimeout(timer)
+        const converted = wgs84ToGcj02(coords.coords.longitude, coords.coords.latitude)
+        done('已取得手机定位，误差约 ' + Math.round(coords.coords.accuracy || 0) + ' 米。', {
+          longitude: converted[0], latitude: converted[1], accuracyMeters: coords.coords.accuracy || 0,
+        })
+      },
+      (error) => {
+        window.clearTimeout(timer)
+        const reason = error.code === 1 ? '定位权限被拒绝' : '定位失败（地下或无 GPS 信号时常见）'
+        done(reason + '，距离一律按地铁站计算，不影响厕所查询。', null)
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
+    )
+    const wgs = anchor
+    void wgs
+  })
+}
+
+function renderDeviceMarker(fix: { longitude: number; latitude: number } | null) {
+  if (!mapInstance || !AMapRef) return
+  if (deviceMarker) { mapInstance.remove(deviceMarker); deviceMarker = null }
+  if (!fix) return
+  deviceMarker = new AMapRef.Circle({ center: [fix.longitude, fix.latitude], radius: 60, strokeColor: '#c2410c', strokeWeight: 1.5, fillColor: '#c2410c', fillOpacity: 0.15 })
+  mapInstance.add(deviceMarker)
 }
 
 async function loadNearby(stationId: number) {
   if (!mapInstance || !AMapRef) return
-  if (lastLoadedStation === stationId && nearby.value) return
+  bindSelectedStation()
+  if (lastLoadedStation === stationId && nearby.value) {
+    focusStation()
+    return
+  }
   nearbyLoading.value = true
   nearbyError.value = ''
   resetRoute()
+  clearRecenterHint()
   try {
-    nearby.value = await getNearbyToilets(stationId, 500)
+    nearby.value = await getNearbyToilets(stationId)
     lastLoadedStation = stationId
     await resolveOutside()
-    await ensureReference()
+    await captureDevice()
     buildEntries()
     renderNearby()
   } catch (error) {
@@ -191,24 +333,30 @@ async function loadNearby(stationId: number) {
 async function resolveOutside() {
   const data = nearby.value
   if (!data) return
-  const center = [Number(data.station.longitude), Number(data.station.latitude)] as [number, number]
+  const center = originState.searchCenter()
+  if (!center) return
+  const pair = [center.longitude, center.latitude] as [number, number]
+  const radius = Math.min(Number(data.radiusMeters) || SEARCH_RADIUS_METERS, SEARCH_RADIUS_METERS)
   if (data.outsideSource === 'AMAP_WEB_SERVICE' && data.outsideAmapPois.length) {
-    outsideList.value = data.outsideAmapPois.map((poi) => ({
-      amapId: poi.amapId,
-      name: poi.name,
-      address: poi.address,
-      longitude: Number(poi.longitude),
-      latitude: Number(poi.latitude),
-      distanceMeters: Math.round(Number(poi.distanceMeters || 0)),
-      typeCode: poi.typeCode,
-      typeName: poi.typeName,
-      poiKind: poi.poiKind,
-    }))
+    outsideList.value = data.outsideAmapPois
+      .filter((poi) => withinRadius(center, Number(poi.longitude), Number(poi.latitude), radius))
+      .map((poi) => ({
+        amapId: poi.amapId,
+        name: poi.name,
+        address: poi.address,
+        longitude: Number(poi.longitude),
+        latitude: Number(poi.latitude),
+        distanceMeters: Number(poi.straightLineMeters ?? poi.distanceMeters ?? 0),
+        typeCode: poi.typeCode,
+        typeName: poi.typeName,
+        poiKind: poi.poiKind,
+        media: poi.media as unknown[],
+      } as unknown as BrowserPoi & { media?: unknown }))
     outsideSource.value = '后端高德 Web服务'
     return
   }
   try {
-    outsideList.value = await searchNearbyToilets(center, data.radiusMeters)
+    outsideList.value = await searchNearbyToilets(pair, radius)
     outsideSource.value = '前端高德 JS API'
   } catch (error) {
     outsideList.value = []
@@ -216,14 +364,22 @@ async function resolveOutside() {
   }
 }
 
+/** 前端二次过滤：站点直线距离超过 500 米的一律不作为站外结果。 */
+function withinRadius(center: { longitude: number; latitude: number }, longitude: number, latitude: number, radius: number) {
+  if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) return false
+  const meters = Math.round(haversineMeters(center, { longitude, latitude }))
+  return meters !== null && meters <= radius
+}
+
 function renderNearby() {
   if (!mapInstance || !AMapRef || !nearby.value) return
   toiletMarkers = removeOverlays(toiletMarkers)
   if (radiusCircle) { mapInstance.remove(radiusCircle); radiusCircle = null }
-  const center = [Number(nearby.value.station.longitude), Number(nearby.value.station.latitude)]
+  const center = originState.searchCenter()
+  if (!center) return
   radiusCircle = new AMapRef.Circle({
-    center,
-    radius: nearby.value.radiusMeters,
+    center: [center.longitude, center.latitude],
+    radius: SEARCH_RADIUS_METERS,
     strokeColor: '#2f855a',
     strokeWeight: 1.5,
     strokeOpacity: 0.7,
@@ -239,45 +395,31 @@ function renderNearby() {
       position: point,
       offset: new AMapRef.Pixel(-16, -11),
       title: item.name + '（' + item.scopeLabel + '）',
-      content: '<div class="toilet-pin ' + (inStation ? 'in' : 'out') + (expandedKey.value === item.key ? ' active' : '') + '">' + (item.distance === null ? '站' : item.distance + 'm') + '</div>',
+      content: '<div class="toilet-pin ' + (inStation ? 'in' : 'out') + (expandedKey.value === item.key ? ' active' : '') + '">' + (item.stationMeters === null ? '站' : item.stationMeters + 'm') + '</div>',
     })
-    marker.on('click', () => toggleEntry(item))
+    marker.on('click', () => {
+      originState.cancelManualInteraction()
+      toggleEntry(item)
+    })
     mapInstance.add(marker)
     toiletMarkers.push(marker)
   })
-  const anchorPoint = stationCenter()
-  if (anchorPoint) mapInstance.setZoomAndCenter(15, anchorPoint)
+  focusStation()
 }
 
-type GenderTab = 'ALL' | 'MEN' | 'WOMEN' | 'ACCESSIBLE' | 'NURSING'
-
-const genderTabs: { key: GenderTab; label: string }[] = [
-  { key: 'ALL', label: '全部' },
-  { key: 'MEN', label: '男厕' },
-  { key: 'WOMEN', label: '女厕' },
-  { key: 'ACCESSIBLE', label: '无障碍/第三' },
-  { key: 'NURSING', label: '母婴室' },
-]
+const genderTabs = GENDER_TABS
 
 const activeTab = ref<GenderTab>('ALL')
 
-function genderTags(name: string, address: string, extra: string | null) {
-  const haystack = (name + ' ' + address + ' ' + (extra || '')).toLowerCase()
-  const tags: string[] = []
-  if (extra === 'MALE' || haystack.indexOf('男') >= 0) tags.push('MEN')
-  if (extra === 'FEMALE' || haystack.indexOf('女') >= 0) tags.push('WOMEN')
-  if (haystack.indexOf('无障碍') >= 0 || haystack.indexOf('第三卫生间') >= 0 || haystack.indexOf('家庭卫生间') >= 0) tags.push('ACCESSIBLE')
-  if (haystack.indexOf('母婴') >= 0 || haystack.indexOf('哺乳') >= 0 || haystack.indexOf('换洗') >= 0) tags.push('NURSING')
-  if (!tags.length) tags.push('UNISEX')
-  return tags
-}
-
+/** 标签一律来自后端：库内明确字段或后台人工录入。这里不再从名称猜性别，也不再有 UNISEX 兜底。 */
 function matchesTab(item: ToiletEntry, tab: GenderTab) {
-  if (tab === 'ALL') return true
-  return item.genders.includes(tab) || item.genders.includes('UNISEX')
+  return matchesTagTab(item, tab)
 }
 
 const filteredEntries = computed(() => entries.value.filter((item) => matchesTab(item, activeTab.value)))
+
+/** 待核实点位的数量，用于向乘客说明筛选结果为空不等于没有厕所。 */
+const tabUnlabelledCount = computed(() => entries.value.filter((item) => !item.tagsConfirmed).length)
 
 function tabCount(tab: GenderTab) {
   return entries.value.filter((item) => matchesTab(item, tab)).length
@@ -288,83 +430,6 @@ function selectTab(tab: GenderTab) {
   renderNearby()
 }
 
-let recenterTimer: number | null = null
-const centerLocked = ref(true)
-const centerHint = ref('')
-
-function stationCenter(): [number, number] | null {
-  const data = nearby.value
-  if (data && data.station.longitude && data.station.latitude) {
-    return [Number(data.station.longitude), Number(data.station.latitude)]
-  }
-  const station = props.stations.find((item) => item.id === props.selectedStationId)
-  return station ? coordinates(station) : null
-}
-
-function clearRecenter() {
-  if (recenterTimer !== null) {
-    window.clearTimeout(recenterTimer)
-    recenterTimer = null
-  }
-}
-
-/** 中心锁定：拖拽或缩放使中心偏离站点超过 25 米时，3 秒后自动回到站点中心（保持当前缩放）。 */
-function scheduleRecenter() {
-  if (!centerLocked.value) return
-  clearRecenter()
-  recenterTimer = window.setTimeout(() => {
-    recenterTimer = null
-    const center = stationCenter()
-    if (!center || !mapInstance) return
-    const current = mapInstance.getCenter()
-    const point: [number, number] = [Number(current.getLng()), Number(current.getLat())]
-    if (haversineMeters(point, center) > 25) {
-      mapInstance.setCenter(center)
-      centerHint.value = '地图已自动回到所选站点中心。'
-    }
-  }, 3000)
-}
-
-function toggleCenterLock() {
-  centerLocked.value = !centerLocked.value
-  if (!centerLocked.value) {
-    clearRecenter()
-    centerHint.value = '已暂停中心锁定，地图可自由拖动。'
-  } else {
-    centerHint.value = '中心锁定已开启。'
-    scheduleRecenter()
-  }
-}
-
-function clientScope(item: BrowserPoi) {
-  const haystack = item.name + ' ' + item.address
-  if (haystack.indexOf('站台') >= 0 || haystack.indexOf('站厅') >= 0 || haystack.indexOf('付费区') >= 0) {
-    return { scope: 'SUSPECTED_IN_STATION', label: '疑似站内（待确认）', basis: '名称或地址含站内关键词，需人工确认' }
-  }
-  return { scope: 'OUTSIDE_STATION', label: '站外', basis: '高德兴趣点位于站外建筑或道路' }
-}
-
-async function ensureReference() {
-  const data = nearby.value
-  if (!data) return
-  const stationPoint = [Number(data.station.longitude), Number(data.station.latitude)] as [number, number]
-  const result = await locateUser(stationPoint)
-  if (result.source === 'GPS') {
-    const gap = result.position ? Math.round(haversineMeters(stationPoint, result.position)) : 0
-    if (gap > 5000) {
-      reference.value = stationPoint
-      positionSource.value = 'FALLBACK'
-      positionNote.value = '你的定位离' + data.station.station_name + ' 约 ' + (gap / 1000).toFixed(0) + ' 公里，人不在该站附近，已改按站点位置计算距离。'
-      return
-    }
-    positionNote.value = result.message + '（距该站约 ' + (gap < 1000 ? gap + ' 米' : (gap / 1000).toFixed(1) + ' 公里') + '）'
-  } else {
-    positionNote.value = result.message
-  }
-  reference.value = result.position
-  positionSource.value = result.source
-}
-
 function buildEntries() {
   const data = nearby.value
   if (!data) {
@@ -372,71 +437,87 @@ function buildEntries() {
     return
   }
   const list: ToiletEntry[] = []
-  data.inStationFacilities.forEach((item) => {
+  const pushFacility = (item: any, origin: string, verified: boolean) => {
+    const longitude = item.longitude === null || item.longitude === undefined ? null : Number(item.longitude)
+    const latitude = item.latitude === null || item.latitude === undefined ? null : Number(item.latitude)
     list.push({
       key: 'FACILITY:' + item.facility_id,
       name: item.facility_name,
       address: item.location_desc || item.target_name || '',
-      scope: 'IN_STATION',
-      scopeLabel: '站内',
-      scopeBasis: '库内已实地核实并发布',
-      longitude: item.longitude === null ? null : Number(item.longitude),
-      latitude: item.latitude === null ? null : Number(item.latitude),
-      distance: null,
-      origin: '已核实设施',
-      genders: genderTags(item.facility_name, String(item.location_desc || ''), item.toilet_gender),
+      scope: verified ? (item.locationScope || 'UNKNOWN') : 'UNKNOWN',
+      scopeLabel: verified ? (item.scopeLabel || '待确认') : '待核实',
+      scopeBasis: verified ? (item.scopeBasis || '库内标注') : '资料未经实地核实',
+      longitude,
+      latitude,
+      stationMeters: originState.distanceFromStation(longitude === null || latitude === null ? null : { longitude, latitude }),
+      userMeters: originState.userDistance(longitude === null || latitude === null ? null : { longitude, latitude }),
+      tags: ((item.tags || []) as string[]),
+      tagsConfirmed: item.tagsConfirmed === true,
+      navEligibility: String(item.navEligibility || 'NOT_NAVIGABLE'),
+      origin,
       media: (item.media || []) as ToiletEntry['media'],
     })
-  })
-  data.historicalCandidates.forEach((item) => {
-    const type = String(item.candidate_type)
-    const scope = type === 'STATION_TOILET' || type === 'MOTHER_BABY_ROOM' ? 'IN_STATION' : (type.indexOf('OUTSIDE_') === 0 ? 'OUTSIDE_STATION' : 'UNKNOWN')
+  }
+  ;(data.inStationFacilities || []).forEach((item) => pushFacility(item, '已核实设施', true))
+  ;(data.verifiedOutsideFacilities || []).forEach((item) => pushFacility(item, '已核实设施', true))
+  ;(data.unknownScopeFacilities || []).forEach((item) => pushFacility(item, '已核实设施', true))
+  ;(data.pendingFacilities || []).forEach((item) => pushFacility(item, '待核实资料', false))
+  ;(data.historicalCandidates || []).forEach((item: any) => {
     list.push({
       key: 'CANDIDATE:' + item.candidate_code,
       name: item.candidate_name,
       address: item.location_desc,
-      scope,
-      scopeLabel: scope === 'IN_STATION' ? '站内' : (scope === 'OUTSIDE_STATION' ? '站外' : '待确认'),
-      scopeBasis: '历史资料类型 ' + type + '，未实地核实',
+      scope: item.locationScope || 'UNKNOWN',
+      scopeLabel: item.scopeLabel || '待确认',
+      scopeBasis: item.scopeBasis || '历史资料，未实地核实',
       longitude: null,
       latitude: null,
-      distance: null,
-      origin: '2025-01 历史资料',
-      genders: genderTags(item.candidate_name, item.location_desc, null),
+      stationMeters: null,
+      userMeters: null,
+      tags: [],
+      tagsConfirmed: false,
+      navEligibility: 'NOT_NAVIGABLE',
+      origin: '历史资料 2025-01',
       media: (item.media || []) as ToiletEntry['media'],
     })
   })
   outsideList.value.forEach((poi) => {
-    const judged = clientScope(poi)
+    const meters = originState.distanceFromStation({ longitude: poi.longitude, latitude: poi.latitude })
+    if (meters === null || meters > SEARCH_RADIUS_METERS) return
     list.push({
       key: 'AMAP:' + poi.amapId,
       name: poi.name,
       address: poi.address,
-      scope: judged.scope,
-      scopeLabel: judged.label,
-      scopeBasis: judged.basis,
+      scope: poi.locationScope || 'OUTSIDE_STATION',
+      scopeLabel: poi.scopeLabel || '站外',
+      scopeBasis: '高德兴趣点位置，未实地核实',
       longitude: poi.longitude,
       latitude: poi.latitude,
-      distance: null,
+      stationMeters: meters,
+      userMeters: originState.userDistance({ longitude: poi.longitude, latitude: poi.latitude }),
+      tags: [],
+      tagsConfirmed: false,
+      navEligibility: poiNavEligibility(poi),
       origin: outsideSource.value || '高德参考',
-      genders: genderTags(poi.name, poi.address, null),
       media: ((poi as unknown as { media?: ToiletEntry['media'] }).media) || [],
     })
   })
-  const ref = reference.value
-  list.forEach((item) => {
-    if (ref && item.longitude !== null && item.latitude !== null) {
-      item.distance = Math.round(haversineMeters(ref, [item.longitude, item.latitude]))
-    }
-  })
-  const rank = (scope: string) => (scope === 'IN_STATION' ? 0 : scope === 'SUSPECTED_IN_STATION' ? 1 : 2)
+  const rank = (scope: string) => (scope === 'IN_STATION' ? 0 : scope === 'SUSPECTED_IN_STATION' ? 1 : scope === 'OUTSIDE_STATION' ? 2 : 3)
   list.sort((left, right) => {
     if (rank(left.scope) !== rank(right.scope)) return rank(left.scope) - rank(right.scope)
-    const dl = left.distance === null ? Number.MAX_SAFE_INTEGER : left.distance
-    const dr = right.distance === null ? Number.MAX_SAFE_INTEGER : right.distance
+    const dl = left.stationMeters === null ? Number.MAX_SAFE_INTEGER : left.stationMeters
+    const dr = right.stationMeters === null ? Number.MAX_SAFE_INTEGER : right.stationMeters
     return dl - dr
   })
   entries.value = list
+}
+
+/** 前端备用检索没有后端分级结果，按高德类目码补一套同样的判定。 */
+function poiNavEligibility(poi: BrowserPoi): string {
+  if (poi.navEligibility) return poi.navEligibility
+  if (poi.poiKind === 'PUBLIC_TOILET') return POI_REFERENCE_ONLY
+  if (poi.poiKind === 'BUILDING_TOILET') return BUILDING_CANDIDATE
+  return NOT_NAVIGABLE
 }
 
 function scopeClass(scope: string) {
@@ -475,7 +556,7 @@ async function askGuidance(item: ToiletEntry) {
       stationName: nearby.value ? nearby.value.station.station_name : '',
       toiletName: item.name,
       scopeLabel: item.scopeLabel,
-      distanceMeters: item.distance,
+      distanceMeters: item.stationMeters,
       steps: routeSteps.value.map((step) => step.instruction),
     })
     guidanceText.value = result.guidance
@@ -488,17 +569,39 @@ async function askGuidance(item: ToiletEntry) {
   }
 }
 
-function openEntryInAmapApp(item: ToiletEntry) {
-  if (item.longitude === null || item.latitude === null) return
-  const url = new URL('https://uri.amap.com/navigation')
-  url.searchParams.set('to', item.longitude + ',' + item.latitude + ',' + item.name)
-  url.searchParams.set('mode', 'walk')
-  url.searchParams.set('src', 'metro2_toilet_finder')
-  url.searchParams.set('coordinate', 'gaode')
-  url.searchParams.set('callnative', '1')
-  window.location.href = url.toString()
+/** 网页步行路线与高德 APP 唤起共用同一个起点，避免两条路线不是一条路。 */
+function navOrigin() {
+  const origin = originState.navigationOrigin()
+  if (!origin) return null
+  return { longitude: origin.point.longitude, latitude: origin.point.latitude, name: origin.label }
 }
 
+function targetOf(item: ToiletEntry) {
+  if (item.longitude === null || item.latitude === null) return null
+  return { longitude: item.longitude, latitude: item.latitude, name: item.name }
+}
+
+function openEntryInAmapApp(item: ToiletEntry) {
+  const target = targetOf(item)
+  if (!target) return
+  if (!canNavigate(item)) {
+    navHintText.value = '该点位没有可靠的导航资格，不能直接导航。'
+    return
+  }
+  const origin = navOrigin()
+  if (!origin) {
+    navHintText.value = '还没有选定站点，无法确定导航起点。'
+    return
+  }
+  window.location.href = amapNavigationUrl(target, origin, 'walk', true)
+  navHintText.value = '已按' + origin.name + '到' + item.name + '发起导航。若没有唤起高德 APP，请用下面的网页步行导航。'
+}
+
+function openEntryInAmapWeb(item: ToiletEntry) {
+  const target = targetOf(item)
+  if (!target) return
+  window.open(amapH5RouteUrl(target, navOrigin()), '_blank', 'noopener')
+}
 
 function resetRoute() {
   manualGuide.value = ''
@@ -509,10 +612,8 @@ function resetRoute() {
   if (walking) walking.clear()
 }
 
-/** 高德步行路线：画线并输出分段文字指引。起点是站点坐标（未实地核实）。 */
+/** 高德步行路线。起点固定取 navigationOrigin()，与高德 APP 唤起使用同一套坐标。 */
 async function planRoute(target: [number, number], label: string) {
-  const data = nearby.value
-  if (!data) return
   routeError.value = ''
   routeTarget.value = label
   routeSummary.value = '正在规划步行路线……'
@@ -522,7 +623,13 @@ async function planRoute(target: [number, number], label: string) {
     routeError.value = '步行路线插件不可用，请刷新页面重试，或改用高德APP导航。'
     return
   }
-  const start = [Number(data.station.longitude), Number(data.station.latitude)] as [number, number]
+  const origin = originState.navigationOrigin()
+  if (!origin) {
+    routeSummary.value = ''
+    routeError.value = '还没有选定站点，无法确定导航起点。'
+    return
+  }
+  const start = [origin.point.longitude, origin.point.latitude] as [number, number]
   walking.clear()
   walking.search(start, target, (status: string, result: any) => {
     if (status !== 'complete') {
@@ -537,25 +644,39 @@ async function planRoute(target: [number, number], label: string) {
     const total = Number(route?.distance || 0)
     const seconds = Number(route?.time || 0)
     routeSummary.value = total
-      ? '全程约 ' + (total >= 1000 ? (total / 1000).toFixed(1) + ' 公里' : Math.round(total) + ' 米')
+      ? '从' + origin.label + '出发，全程约 ' + (total >= 1000 ? (total / 1000).toFixed(1) + ' 公里' : Math.round(total) + ' 米')
         + (seconds ? '，步行约 ' + Math.max(1, Math.round(seconds / 60)) + ' 分钟' : '')
       : '路线已生成'
   })
 }
 
+function toggleCenterLock() {
+  centerLocked.value = !centerLocked.value
+  if (!centerLocked.value) {
+    clearRecenterTimer()
+    centerHint.value = '已暂停中心锁定，地图可自由拖动。导航起点仍按地铁站计算。'
+  } else {
+    clearRecenterHint()
+    scheduleRecenter()
+  }
+}
 
 watch(() => props.stations, () => renderLine(), { deep: true })
 watch(() => props.selectedStationId, async (id) => {
   if (id === null || !mapInstance || !AMapRef) return
-  const station = props.stations.find((item) => item.id === id)
-  const point = station ? coordinates(station) : null
-  if (point) mapInstance.setZoomAndCenter(15, point)
+  clearRecenterTimer()
+  bindSelectedStation()
+  focusStation()
   renderLine()
   await loadNearby(id)
 });
 
 onMounted(initMap)
-onBeforeUnmount(() => { if (mapInstance) mapInstance.destroy(); mapInstance = null })
+onBeforeUnmount(() => {
+  clearRecenterTimer()
+  if (mapInstance) mapInstance.destroy()
+  mapInstance = null
+})
 </script>
 
 <template>
@@ -600,7 +721,16 @@ onBeforeUnmount(() => { if (mapInstance) mapInstance.destroy(); mapInstance = nu
           <button class="link-button" @click="toggleCenterLock">{{ centerLocked ? '暂停锁定' : '开启锁定' }}</button>
         </p>
         <p v-if="positionNote" class="position-note">{{ positionNote }}</p>
-        <div v-if="!filteredEntries.length" class="state-block">这个筛选条件下没有点位，换一个标签或相邻站点试试。</div>
+        <div v-if="!filteredEntries.length" class="state-block">
+          <strong v-if="!entries.length">该站暂无已核实的厕所信息</strong>
+          <strong v-else>这个筛选条件下没有点位</strong>
+          <p v-if="!entries.length">
+            没有查到记录不等于该站没有厕所。当前还没有完成实地核实，
+            请以下面高德地图参考点位和车站现场导向标识为准。
+          </p>
+          <p v-else>换一个标签试试，或改选相邻站点。</p>
+          <p v-if="tabUnlabelledCount">另有 {{ tabUnlabelledCount }} 个点位类型待核实，不参与性别筛选。</p>
+        </div>
         <div v-else class="entry-list">
           <article v-for="item in filteredEntries" :key="item.key" class="entry" :class="{ expanded: expandedKey === item.key }">
             <button class="entry-head" @click="toggleEntry(item)">
@@ -608,8 +738,17 @@ onBeforeUnmount(() => { if (mapInstance) mapInstance.destroy(); mapInstance = nu
               <span class="entry-main">
                 <strong>{{ item.name }}</strong>
                 <small>{{ item.address || '位置待确认' }}</small>
+                <small class="entry-tags">
+                  <template v-if="tagLabels(item).length">{{ tagLabels(item).join(' · ') }}</template>
+                  <template v-else>类型待核实</template>
+                </small>
               </span>
-              <span class="entry-dist">{{ item.distance === null ? '无坐标' : item.distance + ' 米' }}</span>
+                              <span class="entry-dist">
+<template v-if="item.stationMeters !== null">距站 {{ item.stationMeters }} 米</template>
+<template v-else-if="item.longitude !== null">距站待算</template>
+<template v-else>无坐标</template>
+<small v-if="item.userMeters !== null">距你 {{ item.userMeters }} 米</small>
+</span>
             </button>
             <div v-if="expandedKey === item.key" class="entry-body">
               <p class="scope-basis">{{ item.scopeBasis }} · 来源 {{ item.origin }}</p>
@@ -642,8 +781,20 @@ onBeforeUnmount(() => { if (mapInstance) mapInstance.destroy(); mapInstance = nu
               <p v-else class="fine-print">暂无现场照片。</p>
               <div class="entry-actions">
                 <button class="btn-primary" :disabled="guidanceBusy" @click.stop="askGuidance(item)">{{ guidanceBusy ? '生成中…' : 'AI 地图指引' }}</button>
-                <button v-if="item.longitude !== null && item.latitude !== null" class="btn-ghost" @click.stop="openEntryInAmapApp(item)">高德APP导航</button>
+                <button
+                  v-if="canNavigate(item) && item.longitude !== null && item.latitude !== null"
+                  class="btn-ghost"
+                  @click.stop="openEntryInAmapApp(item)"
+                >{{ precisionNavAllowed(item) ? '高德APP导航' : '导航到地图标注点' }}</button>
+                <button
+                  v-if="canNavigate(item) && item.longitude !== null && item.latitude !== null"
+                  class="btn-ghost"
+                  @click.stop="openEntryInAmapWeb(item)"
+                >网页步行导航</button>
+                <button v-else-if="item.longitude !== null" class="btn-ghost" disabled>不可导航</button>
               </div>
+              <p class="nav-note">{{ eligibilityLabel(item) }} · {{ navHint(item) }}</p>
+              <p v-if="navHintText" class="nav-note">{{ navHintText }}</p>
               <div v-if="guidanceText" class="guidance-box">
                 <p>{{ guidanceText }}</p>
                 <small>来源：{{ guidanceBy }} · 以现场标识为准</small>

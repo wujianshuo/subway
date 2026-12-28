@@ -1,7 +1,9 @@
-# 广州地铁2号线厕所查询与导航系统（从零开发起始仓库）
+# 广州地铁2号线厕所查询与导航系统
 
-版本：V0.4.0-java8（历史公开资料候选入库与展示）  
-项目状态：可启动框架；尚无经过核实的厕所数据、厕所坐标、照片路线或已授权的自动数据源。
+版本：V0.5.0  
+项目状态：已具备正式业务能力、后台安全管理、自动化测试与容器化部署；仍然没有经过实地核实的厕所数据、
+厕所坐标和照片路线，因此还不能作为对外发布版本。完成情况见 docs/21-V0.5-任务交付清单.md，
+缺口与上线条件见 docs/20-V0.5-已知问题与上线验收清单.md。
 
 ## 1. 项目目标
 
@@ -9,13 +11,15 @@
 
 ## 2. 当前技术基线
 
-- Java 8
-- Spring Boot 2.7.18
-- Maven
-- MySQL 8.4
-- Vue 3 + TypeScript + Vite
+- Java 8 字节码；构建与运行支持 JDK 8 / 11 / 17（CI 三个版本都跑）
+- Spring Boot 2.7.18（2.x 已停止社区维护，升级评估见 docs/14）
+- Maven，或直接使用仓库内的 mvnw
+- MySQL 8.x（开发用容器 mysql:8.4）
+- Vue 3 + TypeScript + Vite + Vitest
 - Python 3.11+
 - 高德地图 JS API 2.0 + URI API
+- Flyway 数据库版本管理
+- Docker Compose + Nginx（HTTPS）
 
 Spring Boot 2.7.18 官方最低要求为 Java 8；本兼容分支已将后端源码与依赖调整为 Java 8 可运行。
 
@@ -26,7 +30,7 @@ metro2-toilet-system/
 ├─ backend/       Spring Boot REST API
 ├─ frontend/      Vue 3 手机端网页
 ├─ crawler/       多来源采集适配器与数据处理
-├─ database/      MySQL 初始化 SQL
+├─ backend/src/main/resources/db/migration/  Flyway 结构脚本 V1-V11
 ├─ data/          导入模板；不放置未核实的厕所数据
 ├─ deploy/        Docker Compose / Nginx 部署文件
 └─ docs/          需求、架构、数据治理、开发计划
@@ -36,7 +40,7 @@ metro2-toilet-system/
 
 ### 4.1 环境
 
-安装：JDK 8、Maven 3.5+（建议 Maven 3.9.x）、Node.js 20+、Python 3.11+、Docker Desktop。
+安装：JDK 8/11/17 任一、Node.js 20+、Python 3.11+、Docker Desktop。Maven 可以不装，用 backend 下的 mvnw。
 
 确认：
 
@@ -54,7 +58,8 @@ python --version
 在项目根目录：
 
 ```bash
-docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml up -d mysql
+copy deploy.env.example deploy.env
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml --env-file deploy/.env up -d mysql
 ```
 
 Windows PowerShell 也可直接执行同一条命令。首次初始化会自动执行 `database/init/` 下的 SQL。若以后修改初始化 SQL，已有 MySQL 数据卷不会自动重跑；开发阶段需要清空数据卷时可执行 `docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml down -v`（会删除本地数据库数据，请谨慎）。
@@ -63,9 +68,17 @@ Windows PowerShell 也可直接执行同一条命令。首次初始化会自动�
 
 ### 4.3 启动后端
 
-```bash
+```powershell
 cd backend
-mvn spring-boot:run
+.\mvnw.cmd spring-boot:run
+```
+
+���� Flyway ���������������� database/init ���
+������������������������������
+
+```powershell
+$env:ADMIN_BOOTSTRAP_USERNAME = "�����"
+$env:ADMIN_BOOTSTRAP_PASSWORD = "��12����������"
 ```
 
 后端地址：`http://localhost:8080`
@@ -79,10 +92,12 @@ mvn spring-boot:run
 
 ### 4.4 启动前端
 
-```bash
+```powershell
 cd frontend
-npm install
+npm ci             # � package-lock.json ��
 npm run dev
+npm run test:unit    # Vitest ����
+npm run build        # ���� + ����
 ```
 
 访问：`http://localhost:5173`
@@ -112,6 +127,31 @@ python -m crawler.import_official_reference --dry-run
 - 站内厕所不能默认用地铁站中心坐标导航。没有准确厕所坐标时，导航到已核实的站外入口/可到达点，并显示站内路线。
 - 微信内置浏览器不保证可以唤起高德 APP；网页地图和站内指引必须作为备用路径。
 - OpenStreetMap 数据使用须遵守 ODbL 署名及再分发要求；高德数据应按高德平台协议使用，不得未经许可爬取和独立存储。
+
+## 5.1 管理后台
+
+后台不再使用单一令牌。使用管理员账号登录，四类角色：超级管理员、数据管理员、数据审核员、数据发布审核员。
+数据审核员只做分类和变更申请，发布与审批由发布审核员完成；审核人取登录账号，前端填写的 reviewer 不生效。
+权限矩阵见 docs/15-V0.5-管理后台认证与权限设计.md。开发期 X-Admin-Token 默认关闭，生产强制关闭。
+
+## 5.2 数据边界
+
+- 乘客端只展示已核实发布的设施；未核实字段返回 null，页面显示未核实而不是无。
+- 没有核实坐标时不提供导航，不用站点中心点代替厕所位置；目标是出入口时提示到站后按站内路线寻路。
+- 历史资料候选按来源 display_allowed 过滤，未获许可的只能在后台查阅。
+- 照片通过隐私审核后才输出，上传时自动清理 JPEG EXIF。
+
+## 5.3 测试与验证
+
+    powershell -File scripts/env-check.ps1        # 环境检查
+    backend\mvnw.cmd -B verify                    # 后端单元与数据库集成测试
+    cd frontend; npm run check:dev              # 开发模式编译检查
+    powershell -File scripts/smoke-test.ps1       # 48 项接口冒烟与安全检查
+    node scripts/loadtest.mjs --concurrency 100   # 接口压测
+    python scripts/verify_routes_photos.py --password 后台口令   # 路线与照片端到端联调
+    python -m unittest discover -s crawler/tests  # 采集与校验测试
+
+执行结果见 docs/18-V0.5-测试记录.md。
 
 ## 6. 当前版本完成情况
 

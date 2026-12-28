@@ -1,58 +1,113 @@
 import axios from 'axios'
-import type { Facility, FacilityReferenceCandidate, Station } from '../types'
-const http = axios.create({ baseURL: '/api/v1', timeout: 10000 })
+import type { NearbyToilets } from '../types/nearby'
+import type { CandidateAccess, Facility, FacilityDetail, FacilityReferenceCandidate, FacilityRoute,
+  Station, StationDetail } from '../types'
+
+const http = axios.create({ baseURL: '/api/v1', timeout: 12000, withCredentials: true })
+
+export interface RequestHandle<T> {
+  promise: Promise<T>
+  cancel: () => void
+}
+
+/** 带取消的 GET：连续输入搜索时，旧请求不会覆盖新结果。 */
+export function getCancelable<T>(url: string, params?: Record<string, unknown>): RequestHandle<T> {
+  const controller = new AbortController()
+  const promise = http.get<T>(url, { params, signal: controller.signal }).then((response) => response.data)
+  return { promise, cancel: () => controller.abort() }
+}
+
 export async function getStations(keyword = ''): Promise<Station[]> {
   const response = await http.get<Station[]>('/stations', { params: keyword ? { q: keyword } : {} })
   return response.data
 }
+
+export async function getStationDetail(stationId: number): Promise<StationDetail> {
+  const response = await http.get<StationDetail>('/stations/' + stationId)
+  return response.data
+}
+
 export async function getStationFacilities(stationId: number): Promise<Facility[]> {
-  const response = await http.get<Facility[]>(`/stations/${stationId}/facilities`)
+  const response = await http.get<Facility[]>('/stations/' + stationId + '/facilities')
   return response.data
 }
 
 export async function getStationFacilityCandidates(stationId: number): Promise<FacilityReferenceCandidate[]> {
-  const response = await http.get<FacilityReferenceCandidate[]>(`/stations/${stationId}/facility-candidates`)
+  const response = await http.get<FacilityReferenceCandidate[]>('/stations/' + stationId + '/facility-candidates')
   return response.data
 }
 
-import type { NearbyToilets } from '../types/nearby'
-
-function apiErrorMessage(cause: unknown, fallback: string) {
-  if (axios.isAxiosError(cause)) {
-    const payload = cause.response?.data as { message?: string; error?: string } | undefined
-    if (payload?.message) return payload.message
-  }
-  return cause instanceof Error ? cause.message : fallback
-}
-
-export async function getNearbyToilets(stationId: number, radius = 500): Promise<NearbyToilets> {
-  try {
-    const response = await http.get<NearbyToilets>(`/stations/${stationId}/nearby-toilets`, { params: { radius } })
-    return response.data
-  } catch (cause) {
-    throw new Error(apiErrorMessage(cause, '周边厕所检索失败。'))
-  }
+export async function getCandidateAccess(stationId: number): Promise<CandidateAccess> {
+  const response = await http.get<CandidateAccess>('/stations/' + stationId + '/facility-candidates/access')
+  return response.data
 }
+
+export async function getFacilityDetail(facilityId: number): Promise<FacilityDetail> {
+  const response = await http.get<FacilityDetail>('/facilities/' + facilityId)
+  return response.data
+}
+
+export async function getFacilityRoutes(facilityId: number): Promise<FacilityRoute[]> {
+  const response = await http.get<FacilityRoute[]>('/facilities/' + facilityId + '/routes')
+  return response.data
+}
+
+export async function getMapFacilities(): Promise<Facility[]> {
+  const response = await http.get<Facility[]>('/facilities/map')
+  return response.data
+}
+
+/** 周边厕所检索。半径由后端固定 500 米，前端不再传 radius，避免把业务边界做成可调参数。 */
+export async function getNearbyToilets(stationId: number): Promise<NearbyToilets> {
+  const response = await http.get<NearbyToilets>('/stations/' + stationId + '/nearby-toilets')
+  return response.data
+}
+
 export interface GuidanceResult {
   guidance: string
-  templateText: string
-  generatedBy: string
-  disclaimer: string
-  aiHint?: string
+  text?: string
+  source?: string
+  generatedBy?: string
+  [key: string]: unknown
 }
 
-export async function requestGuidance(payload: {
-  stationName: string
-  toiletName: string
-  scopeLabel: string
-  distanceMeters: number | null
-  steps: string[]
-}): Promise<GuidanceResult> {
-  const response = await http.post<GuidanceResult>('/ai/guidance', payload, {
-    headers: { 'Content-Type': 'application/json' },
-  })
+export async function requestGuidance(payload: Record<string, unknown>): Promise<GuidanceResult> {
+  const response = await http.post('/ai/guidance', payload)
   return response.data
 }
+
+export interface FeedbackPayload {
+  stationId?: number
+  facilityId?: number
+  feedbackType: string
+  content: string
+  contact?: string
+  pageContext?: string
+}
+
+export async function submitFeedback(payload: FeedbackPayload) {
+  const response = await http.post('/feedback', payload)
+  return response.data as { feedbackId: number; message: string }
+}
+
+/** 区分“请求被取消”和“真的失败”，避免旧请求把页面切成错误态。 */
+export function isCanceled(error: unknown): boolean {
+  if (axios.isCancel(error)) return true
+  if (error instanceof DOMException && error.name === 'AbortError') return true
+  const code = (error as { code?: string })?.code
+  return code === 'ERR_CANCELED' || code === 'ABORT_ERR'
+}
+
+export function errorMessage(error: unknown, fallback: string): string {
+  const status = (error as { response?: { status?: number } })?.response?.status
+  const reason = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
+  if (reason) return reason
+  if (status === 429) return '操作太频繁，请稍后再试'
+  if (status && status >= 500) return '服务暂时不可用，请稍后重试'
+  return fallback
+}
+
+export default http
 
 export interface AccessAddress {
   name: string

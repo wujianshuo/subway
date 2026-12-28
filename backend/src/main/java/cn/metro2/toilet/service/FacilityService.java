@@ -16,7 +16,8 @@ public class FacilityService {
     public List<FacilityResponse> listByStation(long stationId) {
         String sql = "SELECT f.id, f.facility_code, f.facility_name, f.facility_type, "
                 + "f.location_desc, f.paid_area_status, f.has_mother_baby, f.verification_status, "
-                + "CASE WHEN nt.id IS NOT NULL AND nt.verified = 1 THEN TRUE ELSE FALSE END AS nav_verified, "
+                + "CASE WHEN nt.id IS NOT NULL AND nt.verified = 1 "
+                + "AND nt.nav_eligibility = 'VERIFIED_ENTRANCE' THEN TRUE ELSE FALSE END AS nav_verified, "
                 + "nt.target_type, nt.target_name, nt.longitude, nt.latitude, nt.coordinate_system "
                 + "FROM metro_facility f LEFT JOIN facility_navigation_target nt ON nt.facility_id = f.id "
                 + "WHERE f.station_id = ? AND f.status = 'ACTIVE' AND f.verification_status = 'VERIFIED' "
@@ -39,6 +40,7 @@ public class FacilityService {
                 + "nt.coordinate_system FROM metro_facility f "
                 + "JOIN facility_navigation_target nt ON nt.facility_id = f.id "
                 + "WHERE f.status = 'ACTIVE' AND f.verification_status = 'VERIFIED' AND nt.verified = 1 "
+                + "AND nt.nav_eligibility = 'VERIFIED_ENTRANCE' "
                 + "ORDER BY f.id";
         return jdbcTemplate.query(sql, (rs, rowNum) -> new FacilityResponse(
                 rs.getLong("id"), rs.getString("facility_code"), rs.getString("facility_name"),

@@ -20,6 +20,15 @@ export interface VerifiedFacilityPin {
   coordinate_system: string | null
   target_verified: boolean
   toilet_gender: string | null
+  precision_level?: string | null
+  tags?: string[]
+  tagsConfirmed?: boolean
+  tagBasis?: string
+  verification_status?: string
+  target_type?: string | null
+  straightLineMeters?: number
+  hasCoordinate?: boolean
+  navEligibility?: string
   locationScope?: string
   scopeLabel?: string
   media?: ToiletMediaRef[]
@@ -58,6 +67,7 @@ export interface AmapToiletPoi {
   typeCode: string
   typeName: string
   poiKind: string
+  straightLineMeters?: number
   locationScope?: string
   scopeLabel?: string
   media?: ToiletMediaRef[]
@@ -71,12 +81,26 @@ export interface AmapToiletPoi {
 export interface NearbyToilets {
   station: NearbyStationMeta
   radiusMeters: number
+  radiusPolicy?: string
   center: string
   coordinateSystem: string
   inStationFacilities: VerifiedFacilityPin[]
+  verifiedOutsideFacilities?: VerifiedFacilityPin[]
+  unknownScopeFacilities?: VerifiedFacilityPin[]
+  pendingFacilities?: VerifiedFacilityPin[]
   historicalCandidates: HistoricalCandidateRow[]
   outsideAmapPois: AmapToiletPoi[]
-  counts: { inStation: number; historicalCandidates: number; outside: number }
+  outsideExcludedBeyondRadius?: number
+  candidatesPublicDisplay?: boolean
+  counts: {
+    inStation: number
+    verifiedOutside?: number
+    unknownScope?: number
+    pending?: number
+    historicalCandidates: number
+    outside: number
+    outsideExcludedBeyondRadius?: number
+  }
   outsideSource: string
   notices: string[]
   attribution: string

@@ -24,6 +24,11 @@ export interface BrowserPoi {
   typeCode: string
   typeName: string
   poiKind: string
+  navEligibility?: string
+  locationScope?: string
+  scopeLabel?: string
+  straightLineMeters?: number
+  media?: unknown[]
 }
 
 let amapLib: any = null
@@ -152,24 +157,29 @@ export function haversineMeters(from: [number, number], to: [number, number]) {
   return 2 * earthRadius * Math.asin(Math.sqrt(a))
 }
 
-/** 站外厕所：优先按类目做半径检索，失败时退回关键词检索并按直线距离过滤。 */
+/** 业务固定检索半径，米。前端备用检索同样不得放大到 500 米以上。 */
+export const SEARCH_RADIUS_METERS = 500
+
+/** 站外厕所：优先按类目做半径检索，失败时退回关键词检索，最后按直线距离严格过滤。 */
 export async function searchNearbyToilets(
   center: [number, number],
-  radius = 500,
+  radius = SEARCH_RADIUS_METERS,
   types = '200300|060100',
 ): Promise<BrowserPoi[]> {
   const AMap = await ensureAMap()
+  const limit = Math.min(Math.max(Math.round(radius) || SEARCH_RADIUS_METERS, 1), SEARCH_RADIUS_METERS)
   const options = { type: types, city: '广州', cityLimit: true, pageSize: 25, extensions: 'all' }
-  let pois = await runSearch(AMap, options, '', center, radius)
+  let pois = await runSearch(AMap, options, '', center, limit)
   if (!pois.length) {
-    pois = await runSearch(AMap, { ...options, type: '' }, '公共厕所', center, radius)
+    pois = await runSearch(AMap, { ...options, type: '' }, '公共厕所', center, limit)
   }
   const mapped: BrowserPoi[] = []
   for (const poi of pois) {
     const point = poiLocation(poi)
     if (!point) continue
     const distance = haversineMeters(center, point)
-    if (distance > radius * 1.15) continue
+    // 严格边界：超过 500 米的候选不能作为符合条件的站外厕所。
+    if (distance > limit) continue
     const typeCode = String(poi.typecode || '')
     mapped.push({
       amapId: String(poi.id || point.join(',')),

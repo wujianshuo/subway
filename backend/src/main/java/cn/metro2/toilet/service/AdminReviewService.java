@@ -1,6 +1,7 @@
 package cn.metro2.toilet.service;
 
 import cn.metro2.toilet.controller.AdminReviewController.PublishFacilityRequest;
+import cn.metro2.toilet.security.CurrentAdmin;
 import cn.metro2.toilet.controller.AdminReviewController.ReviewDecisionRequest;
 import cn.metro2.toilet.controller.AdminReviewController.SplitFragmentRequest;
 import org.springframework.http.HttpStatus;
@@ -75,8 +76,10 @@ public class AdminReviewService {
 
     @Transactional
     public Map<String, Object> decideFragment(long fragmentId, ReviewDecisionRequest request) {
-        if (request == null || isBlank(request.getAction()) || isBlank(request.getReviewer())) {
-            throw badRequest("action 和 reviewer 必填");
+        // 审核人身份来自已登录会话，不采信请求体中的 reviewer 字段。
+        String reviewer = CurrentAdmin.require().identity();
+        if (request == null || isBlank(request.getAction())) {
+            throw badRequest("action 必填");
         }
         Map<String, Object> fragment = lockFragment(fragmentId);
         String currentStatus = String.valueOf(fragment.get("review_status"));
@@ -85,21 +88,21 @@ public class AdminReviewService {
         }
         String action = request.getAction().trim().toUpperCase();
         if ("CREATE_FACILITY".equals(action)) {
-            return createDraftFacility(fragmentId, fragment, request);
+            return createDraftFacility(fragmentId, fragment, request, reviewer);
         }
         if ("EXCLUDE".equals(action)) {
-            updateFragmentDecision(fragmentId, "EXCLUDED", "UNCLASSIFIED", request.getReviewer(), request.getNote(), null);
+            updateFragmentDecision(fragmentId, "EXCLUDED", "UNCLASSIFIED", reviewer, request.getNote(), null);
             return result("fragmentId", fragmentId, "reviewStatus", "EXCLUDED");
         }
         if ("NEEDS_SPLIT".equals(action)) {
-            updateFragmentDecision(fragmentId, "NEEDS_SPLIT", "UNCLASSIFIED", request.getReviewer(), request.getNote(), null);
+            updateFragmentDecision(fragmentId, "NEEDS_SPLIT", "UNCLASSIFIED", reviewer, request.getNote(), null);
             return result("fragmentId", fragmentId, "reviewStatus", "NEEDS_SPLIT");
         }
         throw badRequest("action 仅支持 CREATE_FACILITY、EXCLUDE、NEEDS_SPLIT");
     }
 
     private Map<String, Object> createDraftFacility(long fragmentId, Map<String, Object> fragment,
-                                                      ReviewDecisionRequest request) {
+                                                      ReviewDecisionRequest request, String reviewer) {
         String type = safeUpper(request.getFacilityType());
         if (!CREATABLE_TYPES.contains(type)) {
             throw badRequest("facilityType 不支持；AED等非厕所设施应选择排除或进一步拆分");
@@ -110,8 +113,8 @@ public class AdminReviewService {
         if (request.getFacilityName().trim().length() > 150 || request.getLocationDesc().trim().length() > 1000) {
             throw badRequest("设施名称不能超过150字，位置描述不能超过1000字");
         }
-        if (request.getReviewer().trim().length() > 100 || (request.getNote() != null && request.getNote().length() > 1000)) {
-            throw badRequest("审核人不能超过100字，备注不能超过1000字");
+        if (request.getNote() != null && request.getNote().length() > 1000) {
+            throw badRequest("审核备注不能超过1000字");
         }
         Object stationIdValue = fragment.get("station_id");
         if (stationIdValue == null) {
@@ -127,15 +130,17 @@ public class AdminReviewService {
                 facilityCode, stationIdValue, request.getFacilityName().trim(), type,
                 request.getLocationDesc().trim(), sourceId);
         Long facilityId = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-        updateFragmentDecision(fragmentId, "CLASSIFIED", type, request.getReviewer(), request.getNote(), facilityId);
+        updateFragmentDecision(fragmentId, "CLASSIFIED", type, reviewer, request.getNote(), facilityId);
         return result("fragmentId", fragmentId, "facilityId", facilityId,
                 "reviewStatus", "CLASSIFIED", "facilityStatus", "DRAFT", "verificationStatus", "PENDING");
     }
 
     @Transactional
     public Map<String, Object> splitFragment(long fragmentId, SplitFragmentRequest request) {
-        if (request == null || isBlank(request.getReviewer()) || request.getParts() == null || request.getParts().size() < 2) {
-            throw badRequest("拆分至少需要2个片段，并提供审核人");
+        // 审核人身份来自已登录会话，不采信请求体中的 reviewer 字段。
+        String reviewer = CurrentAdmin.require().identity();
+        if (request == null || request.getParts() == null || request.getParts().size() < 2) {
+            throw badRequest("拆分至少需要2个片段");
         }
         List<String> parts = request.getParts().stream()
                 .map(part -> part == null ? "" : part.trim())
@@ -144,8 +149,8 @@ public class AdminReviewService {
         if (parts.size() < 2 || parts.size() > 20 || parts.stream().anyMatch(part -> part.length() > 1500)) {
             throw badRequest("拆分内容为2至20条，且每条不能超过1500字");
         }
-        if (request.getReviewer().trim().length() > 100 || (request.getNote() != null && request.getNote().length() > 1000)) {
-            throw badRequest("审核人不能超过100字，备注不能超过1000字");
+        if (request.getNote() != null && request.getNote().length() > 1000) {
+            throw badRequest("审核备注不能超过1000字");
         }
         Map<String, Object> fragment = lockFragment(fragmentId);
         String status = String.valueOf(fragment.get("review_status"));
@@ -165,7 +170,7 @@ public class AdminReviewService {
                             + "VALUES (?, ?, ?, ?, ?, 'UNCLASSIFIED', 'PENDING_REVIEW')",
                     rawRecordId, stationId, fragmentId, nextNo + i, parts.get(i));
         }
-        updateFragmentDecision(fragmentId, "SPLIT", "UNCLASSIFIED", request.getReviewer(), request.getNote(), null);
+        updateFragmentDecision(fragmentId, "SPLIT", "UNCLASSIFIED", reviewer, request.getNote(), null);
         return result("fragmentId", fragmentId, "createdChildren", parts.size(), "reviewStatus", "SPLIT");
     }
 
@@ -180,12 +185,14 @@ public class AdminReviewService {
 
     @Transactional
     public Map<String, Object> publishFacility(long facilityId, PublishFacilityRequest request) {
-        if (request == null || isBlank(request.getReviewer()) || isBlank(request.getVerificationNote())
+        // 审核人身份来自已登录会话，不采信请求体中的 reviewer 字段。
+        String reviewer = CurrentAdmin.require().identity();
+        if (request == null || isBlank(request.getVerificationNote())
                 || !Boolean.TRUE.equals(request.getConfirmedCurrent())) {
-            throw badRequest("必须填写审核人、实地核实说明，并明确确认当前设施真实存在且位置准确");
+            throw badRequest("必须填写实地核实说明，并确认当前设施真实存在且位置准确");
         }
-        if (request.getReviewer().trim().length() > 100 || request.getVerificationNote().trim().length() > 1000) {
-            throw badRequest("审核人不能超过100字，实地核实说明不能超过1000字");
+        if (request.getVerificationNote().trim().length() > 1000) {
+            throw badRequest("实地核实说明不能超过1000字");
         }
         Map<String, Object> facility;
         try {
@@ -209,7 +216,7 @@ public class AdminReviewService {
         jdbcTemplate.update(
                 "UPDATE metro_facility SET status='ACTIVE', verification_status='VERIFIED', "
                         + "verified_by=?, verification_note=?, last_verified_at=NOW(), updated_at=NOW() WHERE id=?",
-                request.getReviewer().trim(), request.getVerificationNote().trim(), facilityId);
+                reviewer.trim(), request.getVerificationNote().trim(), facilityId);
         jdbcTemplate.update(
                 "INSERT INTO facility_change_history (facility_id, source_id, change_type, before_json, after_json, "
                         + "review_status, reviewed_by, reviewed_at) "
@@ -217,9 +224,9 @@ public class AdminReviewService {
                         + "JSON_OBJECT('status', 'DRAFT', 'verification_status', 'PENDING'), "
                         + "JSON_OBJECT('status', 'ACTIVE', 'verification_status', 'VERIFIED', 'verification_note', ?), "
                         + "'APPROVED', ?, NOW() FROM metro_facility WHERE id=?",
-                request.getVerificationNote().trim(), request.getReviewer().trim(), facilityId);
+                request.getVerificationNote().trim(), reviewer.trim(), facilityId);
         return result("facilityId", facilityId, "status", "ACTIVE", "verificationStatus", "VERIFIED",
-                "reviewer", request.getReviewer().trim(), "verificationNote", request.getVerificationNote().trim());
+                "reviewer", reviewer.trim(), "verificationNote", request.getVerificationNote().trim());
     }
 
     private Map<String, Object> lockFragment(long fragmentId) {
