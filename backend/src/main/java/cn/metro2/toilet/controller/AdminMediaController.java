@@ -24,7 +24,7 @@ import java.util.Map;
 
 /** 照片上传与隐私审核。 */
 @RestController
-@RequestMapping("/api/v1/admin/media")
+@RequestMapping("/api/v1/admin/photo-assets")
 public class AdminMediaController {
     private final MediaService mediaService;
     private final AdminAccessGuard guard;

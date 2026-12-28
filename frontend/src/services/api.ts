@@ -1,4 +1,5 @@
 import axios from 'axios'
+import type { NearbyToilets } from '../types/nearby'
 import type { CandidateAccess, Facility, FacilityDetail, FacilityReferenceCandidate, FacilityRoute,
   Station, StationDetail } from '../types'
 
@@ -56,6 +57,24 @@ export async function getMapFacilities(): Promise<Facility[]> {
   return response.data
 }
 
+export async function getNearbyToilets(stationId: number, radius = 500): Promise<NearbyToilets> {
+  const response = await http.get('/stations/' + stationId + '/nearby-toilets', { params: radius ? { radius } : {} })
+  return response.data
+}
+
+export interface GuidanceResult {
+  guidance: string
+  text?: string
+  source?: string
+  generatedBy?: string
+  [key: string]: unknown
+}
+
+export async function requestGuidance(payload: Record<string, unknown>): Promise<GuidanceResult> {
+  const response = await http.post('/ai/guidance', payload)
+  return response.data
+}
+
 export interface FeedbackPayload {
   stationId?: number
   facilityId?: number
@@ -88,3 +107,14 @@ export function errorMessage(error: unknown, fallback: string): string {
 }
 
 export default http
+
+export interface AccessAddress {
+  name: string
+  ip: string
+  hotspot: boolean
+}
+
+export async function getAccessAddresses(): Promise<AccessAddress[]> {
+  const response = await http.get<AccessAddress[]>('/access/addresses')
+  return response.data
+}

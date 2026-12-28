@@ -102,7 +102,7 @@ public class FacilityDetailService {
             step.put("floorDesc", row.get("floorDesc"));
             step.put("distanceDesc", row.get("distanceDesc"));
             step.put("stepNote", row.get("stepNote"));
-            step.put("photoUrl", photoUsable ? "/api/v1/media/" + row.get("assetCode") : null);
+            step.put("photoUrl", photoUsable ? "/api/v1/photo-assets/" + row.get("assetCode") : null);
             step.put("photoStatus", photoUsable ? "APPROVED"
                     : (row.get("assetCode") == null ? "NO_PHOTO" : "PRIVACY_PENDING"));
             steps.add(step);

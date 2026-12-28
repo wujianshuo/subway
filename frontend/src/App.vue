@@ -4,10 +4,13 @@ import ToiletMap from './components/ToiletMap.vue'
 import AdminConsole from './components/AdminConsole.vue'
 import RouteGuide from './components/RouteGuide.vue'
 import FeedbackForm from './components/FeedbackForm.vue'
+import LineMapPanel from './components/LineMapPanel.vue'
+import QRCode from 'qrcode'
 import {
   getCandidateAccess, getCancelable, getFacilityDetail, getStationFacilities,
   getStationFacilityCandidates, getStationDetail, isCanceled, errorMessage,
 } from './services/api'
+import { getAccessAddresses, type AccessAddress } from './services/api'
 import {
   amapH5RouteUrl, amapNavigationUrl, debounce, facilityTypeLabel, formatDateTime,
   navigationDecision, operatingLabel, paidAreaLabel, triLabel,
@@ -16,7 +19,10 @@ import type {
   CandidateAccess, Facility, FacilityDetail, FacilityReferenceCandidate, Station, StationDetail,
 } from './types'
 
-const activeView = ref<'finder' | 'admin'>('finder')
+const activeView = ref<'finder' | 'line-map' | 'admin'>('finder')
+const accessAddresses = ref<AccessAddress[]>([])
+const qrData = ref('')
+const accessPort = window.location.port || '5173'
 const stations = ref<Station[]>([])
 const facilities = ref<Facility[]>([])
 const candidates = ref<FacilityReferenceCandidate[]>([])
@@ -120,7 +126,20 @@ function openNavigation(kind: 'app' | 'h5') {
 watch(selectedStationId, async (id) => {
   if (id !== null) await loadStationData(id)
 })
-onMounted(loadStations)
+async function loadAccess() {
+  try {
+    const list = await getAccessAddresses()
+    accessAddresses.value = list
+    const primary = list.find((item) => !item.hotspot) || list[0]
+    if (primary) {
+      qrData.value = await QRCode.toDataURL('http://' + primary.ip + ':' + accessPort + '/', { width: 132, margin: 1 })
+    }
+  } catch {
+    // lan address unavailable
+  }
+}
+
+onMounted(() => { loadStations(); loadAccess() })
 onBeforeUnmount(() => { if (stationRequest) stationRequest.cancel() })
 </script>
 
@@ -129,6 +148,7 @@ onBeforeUnmount(() => { if (stationRequest) stationRequest.cancel() })
     <nav class="view-switch" aria-label="主导航">
       <button :class="{ active: activeView === 'finder' }" @click="activeView = 'finder'">乘客查询</button>
       <button :class="{ active: activeView === 'admin' }" @click="activeView = 'admin'">管理后台</button>
+      <button :class="{ active: activeView === 'line-map' }" @click="activeView = 'line-map'">线路地图</button>
     </nav>
 
     <template v-if="activeView === 'finder'">
@@ -293,6 +313,19 @@ onBeforeUnmount(() => { if (stationRequest) stationRequest.cancel() })
       </div>
     </template>
 
-    <AdminConsole v-else />
+    <LineMapPanel v-else-if="activeView === 'line-map'" :stations="stations" :selected-station-id="selectedStationId" @select-station="selectedStationId = $event" />
+
+    <section v-if="qrData && activeView !== 'admin'" class="phone-access">
+      <img :src="qrData" alt="手机扫码打开" class="phone-qr" />
+      <div class="phone-access-text">
+        <strong>手机扫码打开</strong>
+        <p>手机与电脑连同一个 WiFi 后扫码即可；扫不开就试下面另一个地址。</p>
+        <code v-for="addr in accessAddresses" :key="addr.ip">
+          {{ addr.hotspot ? '移动热点：' : '局域网：' }}http://{{ addr.ip }}:{{ accessPort }}/
+        </code>
+      </div>
+    </section>
+
+    <AdminConsole v-if="activeView === 'admin'" />
   </main>
 </template>

@@ -208,7 +208,7 @@ async function submitChangeRequest() {
 }
 
 function previewUrl(assetId: number) {
-  return '/api/v1/admin/media/' + assetId + '/preview'
+  return '/api/v1/admin/photo-assets/' + assetId + '/preview'
 }
 
 function pickPhoto(event: Event) {

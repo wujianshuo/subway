@@ -1,0 +1,10 @@
+**/node_modules
+**/target
+**/dist
+**/.git
+**/.env.local
+**/deploy/.env
+**/logs
+**/data/uploads
+**/run-logs
+**/*.md

@@ -177,17 +177,17 @@ export async function uploadPhoto(file: File, meta: { stationId?: number; facili
   Object.entries(meta).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== '') form.append(key, String(value))
   })
-  const response = await http.post('/admin/media', form, { headers: { ...csrfHeaders(), 'Content-Type': 'multipart/form-data' }, timeout: 60000 })
+  const response = await http.post('/admin/photo-assets', form, { headers: { ...csrfHeaders(), 'Content-Type': 'multipart/form-data' }, timeout: 60000 })
   return response.data
 }
 
 export async function listPhotos(params: { facilityId?: number; status?: string }) {
-  const response = await http.get('/admin/media', { params })
+  const response = await http.get('/admin/photo-assets', { params })
   return response.data
 }
 
 export async function reviewPhoto(assetId: number, decision: string, note: string) {
-  const response = await http.post('/admin/media/' + assetId + '/privacy-review', { decision, note }, { headers: csrfHeaders() })
+  const response = await http.post('/admin/photo-assets/' + assetId + '/privacy-review', { decision, note }, { headers: csrfHeaders() })
   return response.data
 }
 

@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
  * 未通过或未审核的一律返回 404，避免通过枚举编号看到未审核现场照片。
  */
 @RestController
-@RequestMapping("/api/v1/media")
+@RequestMapping("/api/v1/photo-assets")
 public class MediaDeliveryController {
     private final MediaService mediaService;
 

@@ -25,3 +25,5 @@ data/media/
 /media/
 deploy/nginx/certs/
 *.log
+# 后台上传的厕所照片属于运行数据，不入库提交
+data/uploads/

@@ -1,0 +1,16 @@
+# 前端构建产物容器：vite build 后由 nginx 托管并反代 /api 到后端
+FROM node:20-alpine AS build
+WORKDIR /src
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-fund --no-audit
+COPY frontend/ ./
+# 生产 Key 通过构建参数注入（可在 build 时用 --build-arg 覆盖）
+ARG VITE_AMAP_WEB_KEY
+ARG VITE_AMAP_SECURITY_CODE
+ENV VITE_AMAP_WEB_KEY=$VITE_AMAP_WEB_KEY VITE_AMAP_SECURITY_CODE=$VITE_AMAP_SECURITY_CODE
+RUN npm run build
+
+FROM nginx:1.27-alpine
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /src/dist /usr/share/nginx/html
+EXPOSE 80
