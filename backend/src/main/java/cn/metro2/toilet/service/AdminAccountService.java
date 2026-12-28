@@ -46,6 +46,15 @@ public class AdminAccountService {
     @Value("${app.admin.session-ttl-minutes:480}")
     private int sessionTtlMinutes;
 
+    /** strict（默认）或 relaxed；写错值按 strict 处理。 */
+    @Value("${app.admin.password-policy:strict}")
+    private String passwordPolicyRaw;
+
+    /** 供接口层提示文案使用，返回当前生效档位。 */
+    public PasswordPolicy.Mode passwordMode() {
+        return PasswordPolicy.Mode.from(passwordPolicyRaw);
+    }
+
     public AdminAccountService(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
     }
@@ -228,7 +237,7 @@ public class AdminAccountService {
         if (role == null) {
             throw badRequest("角色无效，可选：" + roleOptions());
         }
-        List<String> problems = PasswordPolicy.check(name, password);
+        List<String> problems = PasswordPolicy.check(name, password, passwordMode());
         if (!problems.isEmpty()) {
             throw badRequest(join(problems, "；"));
         }
@@ -298,7 +307,7 @@ public class AdminAccountService {
     @Transactional
     public void resetPassword(long accountId, String newPassword) {
         loadAccount(accountId);
-        List<String> problems = PasswordPolicy.check(null, newPassword);
+        List<String> problems = PasswordPolicy.check(null, newPassword, passwordMode());
         if (!problems.isEmpty()) {
             throw badRequest(join(problems, "；"));
         }
@@ -314,7 +323,7 @@ public class AdminAccountService {
         if (!encoder.matches(currentPassword == null ? "" : currentPassword, String.valueOf(row.get("password_hash")))) {
             throw badRequest("当前口令不正确");
         }
-        List<String> problems = PasswordPolicy.check(String.valueOf(row.get("username")), newPassword);
+        List<String> problems = PasswordPolicy.check(String.valueOf(row.get("username")), newPassword, passwordMode());
         if (!problems.isEmpty()) {
             throw badRequest(join(problems, "；"));
         }

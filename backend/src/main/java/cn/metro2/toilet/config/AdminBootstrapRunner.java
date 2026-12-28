@@ -41,10 +41,11 @@ public class AdminBootstrapRunner implements ApplicationRunner {
         }
         if (isBlank(bootstrapUsername) || isBlank(bootstrapPassword)) {
             log.warn("系统中还没有任何管理员账号，后台管理接口暂不可用。请设置环境变量 "
-                    + "ADMIN_BOOTSTRAP_USERNAME 和 ADMIN_BOOTSTRAP_PASSWORD（{}）后重启。", PasswordPolicy.describe());
+                    + "ADMIN_BOOTSTRAP_USERNAME 和 ADMIN_BOOTSTRAP_PASSWORD（{}）后重启。",
+                    PasswordPolicy.describe(accountService.passwordMode()));
             return;
         }
-        List<String> problems = PasswordPolicy.check(bootstrapUsername, bootstrapPassword);
+        List<String> problems = PasswordPolicy.check(bootstrapUsername, bootstrapPassword, accountService.passwordMode());
         if (!problems.isEmpty()) {
             log.error("初始管理员口令不符合要求，未创建账号：{}", String.valueOf(problems));
             return;

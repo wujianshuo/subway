@@ -32,6 +32,14 @@ public class AmapEligibilityTest {
     }
 
     @Test
+    void 错误码给出可执行提示() {
+        assertTrue(AmapWebServiceClient.hintFor("10009").contains("Web服务"));
+        assertTrue(AmapWebServiceClient.hintFor("10003").contains("配额"));
+        assertEquals("", AmapWebServiceClient.hintFor("9999"));
+        assertEquals("", AmapWebServiceClient.hintFor(null));
+    }
+
+    @Test
     void 空类目码归为其他() {
         assertEquals("OTHER", AmapWebServiceClient.classify(null));
         assertTrue(AmapWebServiceClient.eligibility("PUBLIC_TOILET").length() > 0);

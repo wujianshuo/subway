@@ -8,6 +8,7 @@ import cn.metro2.toilet.service.AdminAccountService;
 import cn.metro2.toilet.service.AdminAccountService.LoginResult;
 import cn.metro2.toilet.service.AdminAuditService;
 import org.springframework.beans.factory.annotation.Value;
+import java.util.Locale;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -130,7 +131,8 @@ public class AdminAuthController {
     @GetMapping("/password-policy")
     public Map<String, Object> passwordPolicy() {
         Map<String, Object> body = new LinkedHashMap<String, Object>();
-        body.put("description", PasswordPolicy.describe());
+        body.put("description", PasswordPolicy.describe(accountService.passwordMode()));
+        body.put("mode", accountService.passwordMode().name().toLowerCase(Locale.ROOT));
         return body;
     }
 

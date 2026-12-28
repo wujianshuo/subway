@@ -210,7 +210,32 @@ public class AmapWebServiceClient {
         }
     }
 
-    private JsonNode request(String path, String keywordsOrType, String types, String location, String radius, String pageSize) {
+    /**
+     * 把高德错误码翻译成能直接照做的动作。10009 最常见：拿「Web端(JS API)」的 Key 去调
+     * restapi。同一账号下两种 Key 不能互换，必须另外新建平台类型为 Web服务 的 Key。
+     */
+    static String hintFor(String infocode) {
+        if (infocode == null) {
+            return "";
+        }
+        if ("10009".equals(infocode)) {
+            return "。这把 Key 的平台类型不是「Web服务」，请在高德开放平台新建应用时把"
+                    + "服务平台选为 Web服务，用新 Key 覆盖 AMAP_WEB_SERVICE_KEY。";
+        }
+        if ("10001".equals(infocode)) {
+            return "。Key 无效或已删除，请核对 AMAP_WEB_SERVICE_KEY 的完整取值。";
+        }
+        if ("10003".equals(infocode)) {
+            return "。当日调用量已达配额上限，次日恢复，或在高德控制台调整配额。";
+        }
+        if ("10044".equals(infocode)) {
+            return "。该 Key 每日请求数超限，请降低检索频次或提高配额。";
+        }
+        return "";
+    }
+
+    private JsonNode request(
+String path, String keywordsOrType, String types, String location, String radius, String pageSize) {
         if (!isConfigured()) {
             log.warn("未配置 app.amap.web-service-key，跳过高德 Web 服务调用。");
             return mapper.createArrayNode();
@@ -242,7 +267,8 @@ public class AmapWebServiceClient {
                 JsonNode root = mapper.readTree(new String(readAll(stream), StandardCharsets.UTF_8));
                 if (!"1".equals(root.path("status").asText())) {
                     String info = root.path("info").asText("");
-                    this.lastError = info + "（infocode " + root.path("infocode").asText("") + "）";
+                    String code = root.path("infocode").asText("");
+                    this.lastError = info + "（infocode " + code + "）" + hintFor(code);
                     log.error("高德 Web 服务返回异常 status={} infocode={} info={} path={}",
                             root.path("status").asText(), root.path("infocode").asText(), info, path);
                     return mapper.createArrayNode();
