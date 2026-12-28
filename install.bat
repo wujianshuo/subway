@@ -49,6 +49,8 @@ if errorlevel 1 (echo   启动失败，请截图上方报错。& pause & exit /b 1)
 echo.
 echo [4/4] 导入数据快照...
 timeout /t 8 /nobreak >nul
+docker compose --env-file deploy/.env -f deploy/docker-compose.full.yml restart backend
+timeout /t 10 /nobreak >nul
 docker exec -i metro2-toilet-mysql mysql -uroot -p957823 metro2_toilet < deploy\seed-data.sql >nul 2>&1
 echo   完成。
 echo.
