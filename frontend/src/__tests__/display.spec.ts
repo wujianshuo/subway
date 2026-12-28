@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  amapNavigationUrl, debounce, facilityTypeLabel, formatDateTime, navigationDecision,
+  amapH5RouteUrl, amapNavigationUrl, debounce, facilityTypeLabel, formatDateTime, navigationDecision,
   operatingLabel, paidAreaLabel, triLabel, UNKNOWN,
 } from '../utils/display'
 
@@ -55,7 +55,7 @@ describe('高德导航链接', () => {
   })
 
   it('关闭唤起时改用网页导航参数', () => {
-    const url = new URL(amapNavigationUrl({ longitude: 1, latitude: 2 }, 'walk', false))
+    const url = new URL(amapNavigationUrl({ longitude: 1, latitude: 2 }, null, 'walk', false))
     expect(url.searchParams.get('callnative')).toBe('0')
   })
 })
@@ -78,5 +78,41 @@ describe('时间与搜索', () => {
     vi.advanceTimersByTime(1)
     expect(spy).toHaveBeenCalledTimes(1)
     vi.useRealTimers()
+  })
+})
+
+describe('高德导航起点', () => {
+  const target = { longitude: 113.2701, latitude: 23.1305, name: 'J出口公共厕所' }
+  const origin = { longitude: 113.2642, latitude: 23.1254, name: '公园前' }
+
+  it('URI 导航显式带上站点起点，不再用手机当前位置', () => {
+    const url = new URL(amapNavigationUrl(target, origin))
+    expect(url.searchParams.get("from")).toBe('113.2642,23.1254,公园前')
+    expect(url.searchParams.get("to")).toBe('113.2701,23.1305,J出口公共厕所')
+    expect(url.searchParams.get("coordinate")).toBe('gaode')
+    expect(url.searchParams.get("mode")).toBe('walk')
+    expect(url.searchParams.get("callnative")).toBe('1')
+  })
+
+  it('没有起点时才让高德自行取当前位置', () => {
+    const url = new URL(amapNavigationUrl(target, null))
+    expect(url.searchParams.has("from")).toBe(false)
+  })
+
+  it('网页备用路线与 APP 用同一组起终点', () => {
+    const h5 = new URL(amapH5RouteUrl(target, origin))
+    expect(h5.searchParams.get("flon")).toBe('113.2642')
+    expect(h5.searchParams.get("flat")).toBe('23.1254')
+    expect(h5.searchParams.get("fname")).toBe('公园前')
+    expect(h5.searchParams.get("dlon")).toBe('113.2701')
+    expect(h5.searchParams.get("dlat")).toBe('23.1305')
+    const uri = new URL(amapNavigationUrl(target, origin))
+    expect((uri.searchParams.get('from') ?? '').split(',').slice(0, 2).join(','))
+      .toBe(h5.searchParams.get('flon') + ',' + h5.searchParams.get('flat'))
+  })
+
+  it('0,0 占位坐标不算有效起点', () => {
+    const url = new URL(amapNavigationUrl(target, { longitude: 0, latitude: 0, name: '空' }))
+    expect(url.searchParams.has("from")).toBe(false)
   })
 })

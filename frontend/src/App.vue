@@ -108,18 +108,26 @@ function triFromCode(value: string | null, yes = '有', no = '无'): string | nu
   return null
 }
 
+/**
+ * 打开高德导航。起点固定用所选地铁站坐标，与网页步行路线同一组数字；
+ * 不写 from 时高德会用手机当前位置起算，会出现两条不同的路线。
+ */
 function openNavigation(kind: 'app' | 'h5') {
   const target = primaryTarget.value
   if (!target) {
     navHint.value = '该设施没有核实坐标，不能把车站中心点当作厕所位置导航。请按站内路线指引行走。'
     return
   }
-  const payload = { longitude: target.longitude, latitude: target.latitude, name: detail.value?.facilityName }
+  const payload = { longitude: Number(target.longitude), latitude: Number(target.latitude), name: detail.value?.facilityName }
+  const station = selectedStation.value
+  const origin = station && station.longitude !== null && station.latitude !== null
+    ? { longitude: Number(station.longitude), latitude: Number(station.latitude), name: station.stationName }
+    : null
   if (kind === 'app') {
-    window.location.href = amapNavigationUrl(payload)
+    window.location.href = amapNavigationUrl(payload, origin)
     window.setTimeout(() => { navHint.value = '如果没有唤起高德 APP，请使用网页步行导航或站内路线。' }, 1500)
   } else {
-    window.open(amapH5RouteUrl(payload), '_blank', 'noopener')
+    window.open(amapH5RouteUrl(payload, origin), '_blank', 'noopener')
   }
 }
 

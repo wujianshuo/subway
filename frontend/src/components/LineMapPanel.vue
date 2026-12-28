@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
 import { getNearbyToilets, requestGuidance } from '../services/api'
+import { amapH5RouteUrl, amapNavigationUrl } from '../utils/display'
 import { searchNearbyToilets, wgs84ToGcj02, type BrowserPoi } from '../services/amapBrowser'
 import { GENDER_TABS, matchesTab as matchesTagTab, tagLabels, type GenderTab } from '../services/facilityTags'
 import { BUILDING_CANDIDATE, NOT_NAVIGABLE, POI_REFERENCE_ONLY, canNavigate, eligibilityLabel, precisionNavAllowed, navHint } from '../services/navEligibility'
@@ -417,6 +418,9 @@ function matchesTab(item: ToiletEntry, tab: GenderTab) {
 
 const filteredEntries = computed(() => entries.value.filter((item) => matchesTab(item, activeTab.value)))
 
+/** 待核实点位的数量，用于向乘客说明筛选结果为空不等于没有厕所。 */
+const tabUnlabelledCount = computed(() => entries.value.filter((item) => !item.tagsConfirmed).length)
+
 function tabCount(tab: GenderTab) {
   return entries.value.filter((item) => matchesTab(item, tab)).length
 }
@@ -565,19 +569,38 @@ async function askGuidance(item: ToiletEntry) {
   }
 }
 
+/** 网页步行路线与高德 APP 唤起共用同一个起点，避免两条路线不是一条路。 */
+function navOrigin() {
+  const origin = originState.navigationOrigin()
+  if (!origin) return null
+  return { longitude: origin.point.longitude, latitude: origin.point.latitude, name: origin.label }
+}
+
+function targetOf(item: ToiletEntry) {
+  if (item.longitude === null || item.latitude === null) return null
+  return { longitude: item.longitude, latitude: item.latitude, name: item.name }
+}
+
 function openEntryInAmapApp(item: ToiletEntry) {
-  if (item.longitude === null || item.latitude === null) return
+  const target = targetOf(item)
+  if (!target) return
   if (!canNavigate(item)) {
     navHintText.value = '该点位没有可靠的导航资格，不能直接导航。'
     return
   }
-  const url = new URL('https://uri.amap.com/navigation')
-  url.searchParams.set('to', item.longitude + ',' + item.latitude + ',' + item.name)
-  url.searchParams.set('mode', 'walk')
-  url.searchParams.set('src', 'metro2_toilet_finder')
-  url.searchParams.set('coordinate', 'gaode')
-  url.searchParams.set('callnative', '1')
-  window.location.href = url.toString()
+  const origin = navOrigin()
+  if (!origin) {
+    navHintText.value = '还没有选定站点，无法确定导航起点。'
+    return
+  }
+  window.location.href = amapNavigationUrl(target, origin, 'walk', true)
+  navHintText.value = '已按' + origin.name + '到' + item.name + '发起导航。若没有唤起高德 APP，请用下面的网页步行导航。'
+}
+
+function openEntryInAmapWeb(item: ToiletEntry) {
+  const target = targetOf(item)
+  if (!target) return
+  window.open(amapH5RouteUrl(target, navOrigin()), '_blank', 'noopener')
 }
 
 function resetRoute() {
@@ -698,7 +721,16 @@ onBeforeUnmount(() => {
           <button class="link-button" @click="toggleCenterLock">{{ centerLocked ? '暂停锁定' : '开启锁定' }}</button>
         </p>
         <p v-if="positionNote" class="position-note">{{ positionNote }}</p>
-        <div v-if="!filteredEntries.length" class="state-block">这个筛选条件下没有点位，换一个标签或相邻站点试试。</div>
+        <div v-if="!filteredEntries.length" class="state-block">
+          <strong v-if="!entries.length">该站暂无已核实的厕所信息</strong>
+          <strong v-else>这个筛选条件下没有点位</strong>
+          <p v-if="!entries.length">
+            没有查到记录不等于该站没有厕所。当前还没有完成实地核实，
+            请以下面高德地图参考点位和车站现场导向标识为准。
+          </p>
+          <p v-else>换一个标签试试，或改选相邻站点。</p>
+          <p v-if="tabUnlabelledCount">另有 {{ tabUnlabelledCount }} 个点位类型待核实，不参与性别筛选。</p>
+        </div>
         <div v-else class="entry-list">
           <article v-for="item in filteredEntries" :key="item.key" class="entry" :class="{ expanded: expandedKey === item.key }">
             <button class="entry-head" @click="toggleEntry(item)">
@@ -754,8 +786,15 @@ onBeforeUnmount(() => {
                   class="btn-ghost"
                   @click.stop="openEntryInAmapApp(item)"
                 >{{ precisionNavAllowed(item) ? '高德APP导航' : '导航到地图标注点' }}</button>
+                <button
+                  v-if="canNavigate(item) && item.longitude !== null && item.latitude !== null"
+                  class="btn-ghost"
+                  @click.stop="openEntryInAmapWeb(item)"
+                >网页步行导航</button>
+                <button v-else-if="item.longitude !== null" class="btn-ghost" disabled>不可导航</button>
               </div>
               <p class="nav-note">{{ eligibilityLabel(item) }} · {{ navHint(item) }}</p>
+              <p v-if="navHintText" class="nav-note">{{ navHintText }}</p>
               <div v-if="guidanceText" class="guidance-box">
                 <p>{{ guidanceText }}</p>
                 <small>来源：{{ guidanceBy }} · 以现场标识为准</small>

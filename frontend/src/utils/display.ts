@@ -81,14 +81,36 @@ export function navigationDecision(
   }
 }
 
-/** 高德 URI API：callnative=1 优先唤起 APP，页面内仍可打开网页版作为备用。 */
+/**
+ * 导航点。经纬度一律用高德 GCJ02，与网页步行路线同源，不做坐标系二次换算。
+ */
+export interface NavPoint {
+  longitude: number
+  latitude: number
+  name?: string | null
+}
+
+/** 起点名称缺省写法，界面与 URL 保持同一说法。 */
+export const ORIGIN_FALLBACK_LABEL = '地铁站'
+
+/**
+ * 高德 URI API。必须显式带 from 起点：不写 from 时高德会用手机当前位置起算，
+ * 与页面里画的"站点到厕所"步行路线不是同一条路。
+ * callnative=1 优先唤起 APP，网页版仍可用作备用。
+ */
 export function amapNavigationUrl(
-  target: { longitude: number; latitude: number; name?: string | null },
+  target: NavPoint,
+  origin?: NavPoint | null,
   mode: 'walk' | 'bus' = 'walk',
   callNative = true,
 ): string {
   const url = new URL('https://uri.amap.com/navigation')
-  url.searchParams.set('to', target.longitude + ',' + target.latitude + ',' + (target.name ?? '目的地'))
+  url.searchParams.set('to', target.longitude + ',' + target.latitude + ',' + (target.name || '目的地'))
+  if (origin
+    && Number.isFinite(origin.longitude) && Number.isFinite(origin.latitude)
+    && !(origin.longitude === 0 && origin.latitude === 0)) {
+    url.searchParams.set('from', origin.longitude + ',' + origin.latitude + ',' + (origin.name || ORIGIN_FALLBACK_LABEL))
+  }
   url.searchParams.set('mode', mode)
   url.searchParams.set('src', 'metro2_toilet_finder')
   url.searchParams.set('coordinate', 'gaode')
@@ -96,11 +118,22 @@ export function amapNavigationUrl(
   return url.toString()
 }
 
-/** 高德步行 H5 路线页，作为无法唤起 APP 时的备用方式。 */
-export function amapH5RouteUrl(target: { longitude: number; latitude: number; name?: string | null }): string {
+/**
+ * 高德步行 H5 路线页，作为无法唤起 APP 时的备用方式。
+ * 起点与 APP 用同一组坐标：有 origin 就写 flat/flon/fname，没有才退回"我的位置"。
+ */
+export function amapH5RouteUrl(target: NavPoint, origin?: NavPoint | null): string {
   const url = new URL('https://h5.amap.com/fscenter/maps/routes')
-  url.searchParams.set('fname', '我的位置')
-  url.searchParams.set('dname', target.name ?? '目的地')
+  if (origin
+    && Number.isFinite(origin.longitude) && Number.isFinite(origin.latitude)
+    && !(origin.longitude === 0 && origin.latitude === 0)) {
+    url.searchParams.set('fname', origin.name || ORIGIN_FALLBACK_LABEL)
+    url.searchParams.set('flat', String(origin.latitude))
+    url.searchParams.set('flon', String(origin.longitude))
+  } else {
+    url.searchParams.set('fname', '我的位置')
+  }
+  url.searchParams.set('dname', target.name || '目的地')
   url.searchParams.set('dlat', String(target.latitude))
   url.searchParams.set('dlon', String(target.longitude))
   url.searchParams.set('type', '0')
