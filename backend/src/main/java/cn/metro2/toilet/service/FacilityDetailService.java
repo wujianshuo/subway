@@ -1,5 +1,6 @@
 package cn.metro2.toilet.service;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 乘客端设施详情和站内路线。
@@ -19,15 +21,26 @@ import java.util.Map;
 @Service
 public class FacilityDetailService {
     private final JdbcTemplate jdbcTemplate;
+    private final FacilityTagService tagService;
+    /**
+     * 未核实设施默认返回 404；只有显式打开候选展示开关时才返回，并带 disclosure 标记。
+     * 与周边检索共用同一开关，避免出现"详情能打开、清单里却看不到"的口径矛盾。
+     */
+    private final boolean candidatesPublicDisplay;
 
-    public FacilityDetailService(JdbcTemplate jdbcTemplate) {
+    public FacilityDetailService(JdbcTemplate jdbcTemplate, FacilityTagService tagService,
+                                 @Value("${app.candidates.public-display:false}") boolean candidatesPublicDisplay) {
         this.jdbcTemplate = jdbcTemplate;
+        this.tagService = tagService;
+        this.candidatesPublicDisplay = candidatesPublicDisplay;
     }
 
     public Map<String, Object> detail(long facilityId) {
         Map<String, Object> facility = loadFacility(facilityId);
-        if (!"ACTIVE".equals(String.valueOf(facility.get("status")))
-                || !"VERIFIED".equals(String.valueOf(facility.get("verification_status")))) {
+        String status = String.valueOf(facility.get("status"));
+        String verification = String.valueOf(facility.get("verification_status"));
+        boolean published = "ACTIVE".equals(status) && "VERIFIED".equals(verification);
+        if (!published && (!"ACTIVE".equals(status) || !candidatesPublicDisplay)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "该设施尚未完成核实发布，暂不对外提供");
         }
         List<Map<String, Object>> targets = jdbcTemplate.queryForList(
@@ -81,6 +94,9 @@ public class FacilityDetailService {
                 ? (targets.isEmpty() ? "NOT_NAVIGABLE" : String.valueOf(targets.get(0).get("navEligibility"))) 
                 : primary.get("navEligibility"));
         result.put("routes", listPublishedRoutes(facilityId));
+        result.put("disclosure", published ? "VERIFIED" : "UNVERIFIED_LEAD");
+        Set<String> manualTags = tagService.manualTags(facilityId);
+        result.putAll(FacilityTagService.summarize(facility, FacilityTagService.deriveFromColumns(facility), manualTags));
         return result;
     }
 

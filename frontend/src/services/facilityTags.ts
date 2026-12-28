@@ -58,3 +58,75 @@ export function matchesTab(item: Taggable, tab: GenderTab): boolean {
 export function tagLabels(item: Taggable): string[] {
   return confirmedTags(item).map((tag) => TAG_LABELS[tag] || tag)
 }
+
+/**
+ * 分类分组。一个点位可以有多个标签，会同时出现在对应的多个分类里——
+ * 例如男女分设的同处卫生间会同时进男厕和女厕，这是事实而不是重复计数。
+ * 没有任何明确标签的点位统一落在类型待核实，不做名称推断。
+ */
+export interface CategoryDef {
+  key: string
+  label: string
+  icon: string
+}
+
+export const CATEGORIES: CategoryDef[] = [
+  { key: 'BABY_CARE_ROOM', label: '母婴室', icon: 'baby' },
+  { key: 'FAMILY_TOILET', label: '第三卫生间', icon: 'family' },
+  { key: 'ACCESSIBLE_TOILET', label: '无障碍卫生间', icon: 'accessible' },
+  { key: 'MALE_TOILET', label: '男厕', icon: 'toilet' },
+  { key: 'FEMALE_TOILET', label: '女厕', icon: 'toilet' },
+]
+
+export const UNLABELLED: CategoryDef = { key: 'UNLABELLED', label: '类型待核实', icon: 'alert' }
+
+export interface CategoryGroup<T extends Taggable = Taggable> extends CategoryDef {
+  items: T[]
+  /** 组内是否至少有一个已核实标签，用于区分资料标注与已核实。 */
+  confirmed: boolean
+}
+
+export function declaredTags(item: Taggable): string[] {
+  const list = (item && item.tags) || []
+  return list.filter((tag) => typeof tag === 'string' && tag.length > 0)
+}
+
+/** 返回该点位命中的分类定义；无标签时返回待核实分组。 */
+export function categoriesOf(item: Taggable): CategoryDef[] {
+  const tags = declaredTags(item)
+  const hit = CATEGORIES.filter((cat) => tags.indexOf(cat.key) >= 0)
+  return hit.length ? hit : [UNLABELLED]
+}
+
+export function groupByCategory<T extends Taggable>(items: T[]): Array<CategoryGroup<T>> {
+  const groups: Array<CategoryGroup<T>> = CATEGORIES.map((cat) => ({ ...cat, items: [] as T[], confirmed: false }))
+  const other: CategoryGroup<T> = { ...UNLABELLED, items: [] as T[], confirmed: false }
+  items.forEach((item) => {
+    const keys = declaredTags(item)
+    let placed = false
+    groups.forEach((group) => {
+      if (keys.indexOf(group.key) >= 0) {
+        group.items.push(item)
+        if (item.tagsConfirmed === true) group.confirmed = true
+        placed = true
+      }
+    })
+    if (!placed) {
+      other.items.push(item)
+      if (item.tagsConfirmed === true) other.confirmed = true
+    }
+  })
+  const filled = groups.filter((group) => group.items.length > 0)
+  return other.items.length ? filled.concat(other) : filled
+}
+
+/** 分组内仍按站内优先、距站点升序，与清单口径保持一致。 */
+export function sortGroupItems<T extends { scope?: string; stationMeters?: number | null }>(items: T[]): T[] {
+  const rank = (scope?: string) => (scope === 'IN_STATION' ? 0 : scope === 'SUSPECTED_IN_STATION' ? 1 : scope === 'OUTSIDE_STATION' ? 2 : 3)
+  return items.slice().sort((left, right) => {
+    if (rank(left.scope) !== rank(right.scope)) return rank(left.scope) - rank(right.scope)
+    const dl = left.stationMeters === null || left.stationMeters === undefined ? Number.MAX_SAFE_INTEGER : left.stationMeters
+    const dr = right.stationMeters === null || right.stationMeters === undefined ? Number.MAX_SAFE_INTEGER : right.stationMeters
+    return dl - dr
+  })
+}

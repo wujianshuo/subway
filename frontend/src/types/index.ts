@@ -50,6 +50,8 @@ export interface FacilityDetail {
   verificationStatus: string; lastVerifiedAt: string | null; verifiedBy: string | null;
   sourceName: string | null; navTargetNote: string | null;
   navigationTargets: NavigationTarget[]; navigationMode: string; navigationReady: boolean;
+  /** VERIFIED = 已核实发布；UNVERIFIED_LEAD = 历史线索，仅开关打开时可见 */
+  disclosure?: string;
   routes: FacilityRoute[]
 }
 
