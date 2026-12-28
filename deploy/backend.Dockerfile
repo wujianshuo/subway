@@ -2,7 +2,9 @@
 FROM maven:3.9.9-eclipse-temurin-11 AS build
 WORKDIR /source
 COPY backend/pom.xml ./pom.xml
-RUN mvn -B -q dependency:go-offline
+# 预下载依赖只为加速分层缓存。离线或源站点慢时这一步会失败，
+# 真正的编译在下一步，会按需补拉依赖，因此这里不让它阻断构建。
+RUN mvn -B -q dependency:go-offline || echo "依赖预下载未完成，继续编译"
 COPY backend/src ./src
 RUN mvn -B -q -DskipTests clean package
 
