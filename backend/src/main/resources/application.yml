@@ -52,6 +52,8 @@ management:
       enabled: true
 
 app:
+  # 对外报告的版本号，与 pom、package.json 保持一致。
+  version: ${APP_VERSION:0.5.1}
   # dev / prod。prod 会执行启动自检，禁止默认口令、空密钥和明文 Cookie。
   environment: ${APP_ENV:dev}
   admin:
