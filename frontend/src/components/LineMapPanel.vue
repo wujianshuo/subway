@@ -656,6 +656,32 @@ function navOrigin() {
   return { longitude: origin.point.longitude, latitude: origin.point.latitude, name: origin.label }
 }
 
+/**
+ * 车站本身的坐标。厕所点位未经核实时仍然可以先把人导航到车站，
+ * 进站后按站内导向标识或照片路线找厕所——这比完全没有导航入口有用。
+ */
+function stationTarget() {
+  const anchor = originState.searchCenter()
+  const st = nearby.value?.station
+  if (!anchor || !st) return null
+  return { longitude: anchor.longitude, latitude: anchor.latitude, name: st.station_name + ' 地铁站' }
+}
+
+function openStationNav(kind: 'app' | 'web') {
+  const dest = stationTarget()
+  const origin = navOrigin()
+  if (!dest || !origin) {
+    navHintText.value = '还没有可用的车站坐标或起点，无法发起导航。'
+    return
+  }
+  if (kind === 'app') {
+    window.location.href = amapNavigationUrl(dest, origin, 'walk', true)
+    navHintText.value = '已按' + origin.name + '到' + dest.name + '发起步行导航。进站后请按站内导向标识寻找厕所。'
+  } else {
+    window.open(amapH5RouteUrl(dest, origin), '_blank', 'noopener')
+  }
+}
+
 function targetOf(item: ToiletEntry) {
   if (item.longitude === null || item.latitude === null) return null
   return { longitude: item.longitude, latitude: item.latitude, name: item.name }
@@ -960,7 +986,12 @@ onBeforeUnmount(() => {
                     <button v-if="canNavigate(item) && item.longitude !== null" class="ghost-button btn-sm" @click.stop="openEntryInAmapWeb(item)">
                       <AppIcon name="walk" :size="13" /> 网页步行
                     </button>
-                    <button v-else-if="item.longitude !== null" class="ghost-button btn-sm" disabled><AppIcon name="alert" :size="13" /> 不可导航</button>
+                    <button v-else class="ghost-button btn-sm" @click.stop="openStationNav('app')">
+                      <AppIcon name="pin" :size="13" /> 先导航到本站
+                    </button>
+                    <button class="ghost-button btn-sm" @click.stop="openStationNav('web')">
+                      <AppIcon name="walk" :size="13" /> 到本站步行
+                    </button>
                   </div>
                   <p class="nav-note">{{ eligibilityLabel(item) }} · {{ navHint(item) }}</p>
                   <p v-if="navHintText" class="nav-note">{{ navHintText }}</p>

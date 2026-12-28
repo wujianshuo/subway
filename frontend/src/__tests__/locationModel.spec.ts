@@ -23,11 +23,27 @@ describe('导航起点', () => {
     expect(state.searchCenter()).toEqual(STATION)
   })
 
-  it('没有核实围栏时不使用手机定位判断用户在站内', () => {
+  it('没有核实围栏时按 1 公里阈值决定起点', () => {
     const state = new NavigationOriginState()
-    state.setStation({ stationId: 13, stationName: '公园前', ...STATION, verified: true, geofenceRadiusMeters: null })
-    state.setDeviceLocation({ ...STATION, accuracyMeters: 5, capturedAt: Date.now(), coordinateSystem: 'GCJ02' })
-    expect(state.navigationOrigin()?.kind).toBe('STATION_ANCHOR')
+    state.setStation({ stationId: 13, stationName: '公园前', ...STATION, verified: false, geofenceRadiusMeters: null })
+    // 约 716 米，在 1 公里内：采用手机真实位置，步行路线更准
+    state.setDeviceLocation({
+      longitude: STATION.longitude + 0.007, latitude: STATION.latitude,
+      accuracyMeters: 60, capturedAt: Date.now(), coordinateSystem: 'GCJ02',
+    })
+    expect(state.navigationOrigin()?.kind).toBe('DEVICE_NEAR_STATION')
+    expect(state.navigationOrigin()?.label).toBe('我的位置')
+    // 约 2 公里，超出 1 公里：回退站点固定坐标
+    state.setDeviceLocation({
+      longitude: STATION.longitude + 0.02, latitude: STATION.latitude,
+      accuracyMeters: 60, capturedAt: Date.now(), coordinateSystem: 'GCJ02',
+    })
+    const origin = state.navigationOrigin()
+    expect(origin?.kind).toBe('STATION_ANCHOR')
+    expect(origin?.point).toEqual(STATION)
+    // 无论走哪条分支，站点锚点与检索圆心都不被手机定位改写
+    expect(state.stationAnchor).toMatchObject(STATION)
+    expect(state.searchCenter()).toEqual(STATION)
   })
 
   it('围栏内且精度合格才允许用真实位置', () => {

@@ -1,9 +1,11 @@
 /**
  * 设施标签筛选。
  *
- * 只认后端下发的 tags 且 tagsConfirmed 为真的设施。后端不再从名称文本猜性别，
- * 因此这里也不做任何兜底推断：没有标签的设施一律算"类型待核实"，
- * 不出现在男厕、女厕、无障碍、母婴室筛选结果里。
+ * 标签一律来自后端下发的 tags，前端不从名称文本做任何推断。
+ * 2026-12-28 负责人确认口径：官方资料明确标注的标签即可参与筛选，
+ * 不再要求设施本身已完成实地核实；条目上的"未实地核实"标记与导航资格由
+ * tagsConfirmed / navEligibility 单独控制，两者互不影响。
+ * 没有标签的设施仍归入"类型待核实"，不出现在任何分类筛选里。
  */
 
 export type GenderTab = 'ALL' | 'MEN' | 'WOMEN' | 'ACCESSIBLE' | 'NURSING'
@@ -44,19 +46,21 @@ export function confirmedTags(item: Taggable): string[] {
 }
 
 export function isTypeUnknown(item: Taggable): boolean {
-  return confirmedTags(item).length === 0
+  return declaredTags(item).length === 0
 }
 
 export function matchesTab(item: Taggable, tab: GenderTab): boolean {
   if (tab === 'ALL') return true
-  const tags = confirmedTags(item)
+  // 用声明标签筛选：官方资料写了什么就按什么分类，是否已实地核实由徽标单独提示。
+  const tags = declaredTags(item)
   if (!tags.length) return false
   const wanted = TAB_TAGS[tab]
   return wanted.some((tag) => tags.indexOf(tag) >= 0)
 }
 
 export function tagLabels(item: Taggable): string[] {
-  return confirmedTags(item).map((tag) => TAG_LABELS[tag] || tag)
+  // 与筛选口径保持一致：按资料声明的标签显示，是否已实地核实由调用方另加徽标
+  return declaredTags(item).map((tag) => TAG_LABELS[tag] || tag)
 }
 
 /**

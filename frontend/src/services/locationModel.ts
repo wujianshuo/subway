@@ -29,7 +29,7 @@ export interface DeviceLocation extends GeoPoint {
   coordinateSystem: 'GCJ02'
 }
 
-export type OriginKind = 'STATION_ANCHOR' | 'STATION_ENTRANCE' | 'DEVICE_IN_FENCE'
+export type OriginKind = 'STATION_ANCHOR' | 'STATION_ENTRANCE' | 'DEVICE_IN_FENCE' | 'DEVICE_NEAR_STATION'
 
 export interface NavigationOrigin {
   kind: OriginKind
@@ -41,6 +41,15 @@ export interface NavigationOrigin {
 export const RECENTER_DELAY_MS = 3000
 export const RECENTER_TOLERANCE_METERS = 25
 export const MAX_USABLE_ACCURACY_METERS = 100
+/**
+ * 用手机的真实位置作为导航起点的最大允许偏差，米。
+ * 没有核实过的站点地理围栏时按这一档判断：偏差 1 公里内认为人就在本站附近，
+ * 用真实位置起算步行路线更准；超过 1 公里说明人不在本站，一律回退到站点固定坐标。
+ * 该阈值由项目负责人 2026-12-28 明确指定。
+ */
+export const DEVICE_ORIGIN_MAX_DISTANCE_METERS = 1000
+/** 允许采用手机定位的精度上限：阈值放宽到 1 公里时粗定位也可用。 */
+export const DEVICE_ORIGIN_MAX_ACCURACY_METERS = 300
 export const MAX_DEVICE_AGE_MS = 60000
 export const SEARCH_RADIUS_METERS = 500
 
@@ -128,8 +137,12 @@ export class NavigationOriginState {
   }
 
   /**
-   * 导航起点判定。顺序：核实出入口 → 围栏内可信 GPS → 站点锚点。
-   * 没有核实围栏时直接落到站点锚点，不做任何推断。
+   * 导航起点判定。顺序：核实出入口 → 阈值内的手机真实位置 → 站点固定坐标。
+   *
+   * 站点没有核实过的地理围栏时，按 1 公里阈值判断（负责人 2026-12-28 指定）：
+   * 手机位置与所选站点偏差在阈值内，认为人就在本站附近，用真实位置起算步行路线更准；
+   * 超出阈值说明人不在本站，一律回退站点固定坐标，避免把异地定位当起点。
+   * 不论走哪条分支，stationAnchor 与 500 米检索圆心都不会被手机定位改写。
    */
   navigationOrigin(now = Date.now()): NavigationOrigin | null {
     if (!this.anchor) return null
@@ -143,36 +156,32 @@ export class NavigationOriginState {
         reason: '使用经过核实的公共出入口作为起点',
       }
     }
-    const radius = this.anchor.geofenceRadiusMeters
-    if (!this.anchor.verified || radius === null || radius === undefined) {
-      return {
-        kind: 'STATION_ANCHOR',
-        point: anchorPoint,
-        label: name,
-        reason: this.anchor.verified
-          ? '该站还没有核实过的地理围栏，按站点固定坐标起算'
-          : '该站坐标尚未核实，统一按站点固定坐标起算',
-      }
-    }
+    const hasGeofence = typeof this.anchor.geofenceRadiusMeters === 'number' && this.anchor.geofenceRadiusMeters !== null
+    const limit = hasGeofence ? (this.anchor.geofenceRadiusMeters as number) : DEVICE_ORIGIN_MAX_DISTANCE_METERS
+    const fallback = (reason: string): NavigationOrigin => ({
+      kind: 'STATION_ANCHOR', point: anchorPoint, label: name, reason,
+    })
     const device = this.device
-    if (!device) {
-      return { kind: 'STATION_ANCHOR', point: anchorPoint, label: name, reason: '未取得手机定位，按站点固定坐标起算' }
-    }
-    if (now - device.capturedAt > MAX_DEVICE_AGE_MS) {
-      return { kind: 'STATION_ANCHOR', point: anchorPoint, label: name, reason: '手机定位已超过 60 秒，按站点固定坐标起算' }
-    }
-    if (device.accuracyMeters !== null && device.accuracyMeters > MAX_USABLE_ACCURACY_METERS) {
-      return { kind: 'STATION_ANCHOR', point: anchorPoint, label: name, reason: '定位精度不足，约 ' + Math.round(device.accuracyMeters) + ' 米，按站点固定坐标起算' }
+    if (!device) return fallback('未取得手机定位，按地铁站坐标起算')
+    if (now - device.capturedAt > MAX_DEVICE_AGE_MS) return fallback('手机定位已超过 60 秒，按地铁站坐标起算')
+    // 有核实围栏时要求更严的精度；只有 1 公里默认阈值时允许粗定位。
+    const accuracyLimit = hasGeofence ? MAX_USABLE_ACCURACY_METERS : DEVICE_ORIGIN_MAX_ACCURACY_METERS
+    if (device.accuracyMeters !== null && device.accuracyMeters > accuracyLimit) {
+      return fallback('定位精度不足（约 ' + Math.round(device.accuracyMeters) + ' 米），按地铁站坐标起算')
     }
     const gap = haversineMeters(anchorPoint, device)
-    if (gap < 0 || gap > radius) {
-      return { kind: 'STATION_ANCHOR', point: anchorPoint, label: name, reason: '手机定位不在该站围栏内，按站点固定坐标起算' }
+    if (gap < 0) return fallback('手机定位坐标无效，按地铁站坐标起算')
+    if (gap > limit) {
+      const shown = gap >= 1000 ? (gap / 1000).toFixed(1) + ' 公里' : Math.round(gap) + ' 米'
+      return fallback('手机定位距本站约 ' + shown + '，超出允许范围，已按地铁站坐标起算')
     }
     return {
-      kind: 'DEVICE_IN_FENCE',
+      kind: hasGeofence ? 'DEVICE_IN_FENCE' : 'DEVICE_NEAR_STATION',
       point: { longitude: device.longitude, latitude: device.latitude },
       label: '我的位置',
-      reason: '手机定位在该站核实围栏内且精度可用',
+      reason: hasGeofence
+        ? '手机定位在该站核实围栏内，按真实位置起算'
+        : '手机定位距本站约 ' + Math.round(gap) + ' 米，在允许范围内，按真实位置起算',
     }
   }
 

@@ -29,9 +29,12 @@ describe('设施标签筛选', () => {
     expect(matchesTab(none, 'ACCESSIBLE')).toBe(false)
   })
 
-  it('后端未确认的标签不参与筛选', () => {
-    expect(matchesTab(unconfirmed, 'WOMEN')).toBe(false)
-    expect(tagLabels(unconfirmed)).toEqual([])
+  it('官方标注但未实地核实的标签仍参与筛选', () => {
+    // 2026-12-28 负责人确认口径：资料明确标注即可分类，是否已核实由徽标单独提示。
+    expect(matchesTab(unconfirmed, 'WOMEN')).toBe(true)
+    expect(tagLabels(unconfirmed)).toEqual(['女厕'])
+    expect(unconfirmed.tagsConfirmed).toBe(false)
+    expect(confirmedTags(unconfirmed)).toEqual([])
   })
 
   it('无障碍与第三卫生间共用一个筛选', () => {
