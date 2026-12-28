@@ -150,12 +150,12 @@ class FacilityWorkflowIT extends BaseWebIT {
                 + "FROM media_asset WHERE asset_code = ?", assetCode);
         // 后台预览接口：未通过隐私审核也能看到图，匿名访问必须被拒绝。
         ResponseEntity<byte[]> adminPreview = rest.exchange(
-                "/api/v1/admin/media/" + assetId + "/preview",
+                "/api/v1/admin/photo-assets/" + assetId + "/preview",
                 HttpMethod.GET, new HttpEntity<String>(sessionHeadersForPreview()), byte[].class);
         assertEquals(HttpStatus.OK, adminPreview.getStatusCode());
         assertTrue(adminPreview.getBody() != null && adminPreview.getBody().length > 0);
         assertEquals(HttpStatus.UNAUTHORIZED, rest.exchange(
-                "/api/v1/admin/media/" + assetId + "/preview",
+                "/api/v1/admin/photo-assets/" + assetId + "/preview",
                 HttpMethod.GET, HttpEntity.EMPTY, byte[].class).getStatusCode());
 
         Object exif = stored.get("exif_removed");
@@ -170,18 +170,18 @@ class FacilityWorkflowIT extends BaseWebIT {
         post("/api/v1/admin/routes/" + routeId + "/steps", "{\"instruction\":\"左转到达厕所\"}");
         assertEquals(HttpStatus.BAD_REQUEST, post("/api/v1/admin/routes/" + routeId + "/publish", "{}").getStatusCode());
 
-        assertEquals(HttpStatus.OK, post("/api/v1/admin/media/" + assetId + "/privacy-review",
+        assertEquals(HttpStatus.OK, post("/api/v1/admin/photo-assets/" + assetId + "/privacy-review",
                 "{\"decision\":\"APPROVED\",\"note\":\"画面内无人脸和车牌\"}").getStatusCode());
         assertEquals(HttpStatus.OK, post("/api/v1/admin/routes/" + routeId + "/publish", "{}").getStatusCode());
 
         String publicRoute = raw(getAnonymous("/api/v1/facilities/" + facilityId + "/routes").getBody());
         assertTrue(publicRoute.contains(assetCode), "已审核照片应对乘客端可见: " + publicRoute);
 
-        post("/api/v1/admin/media/" + assetId + "/privacy-review",
+        post("/api/v1/admin/photo-assets/" + assetId + "/privacy-review",
                 "{\"decision\":\"REJECTED\",\"note\":\"画面出现乘客正面\"}");
         String afterReject = raw(getAnonymous("/api/v1/facilities/" + facilityId + "/routes").getBody());
         assertFalse(afterReject.contains(assetCode), "隐私审核驳回后不应再输出该照片");
-        assertEquals(HttpStatus.NOT_FOUND, getAnonymous("/api/v1/media/" + assetCode).getStatusCode());
+        assertEquals(HttpStatus.NOT_FOUND, getAnonymous("/api/v1/photo-assets/" + assetCode).getStatusCode());
     }
 
     @Test
@@ -251,6 +251,6 @@ class FacilityWorkflowIT extends BaseWebIT {
         headers.setContentType(MediaType.MULTIPART_FORM_DATA);
         headers.putAll(session());
         headers.set("X-CSRF-Token", csrf());
-        return rest.exchange("/api/v1/admin/media", HttpMethod.POST, new HttpEntity<MultiValueMap<String, Object>>(form, headers), String.class);
+        return rest.exchange("/api/v1/admin/photo-assets", HttpMethod.POST, new HttpEntity<MultiValueMap<String, Object>>(form, headers), String.class);
     }
 }

@@ -2,7 +2,8 @@ name: 持续集成
 
 on:
   push:
-    branches: [main]
+    # 功能分支同样纳入校验，避免整条分支从未被 CI 跑过（V0.5 就是这样攒下红色构建的）。
+    branches: [main, wp02/**, fix/**, subway_*, integrated]
   pull_request:
   workflow_dispatch:
 

@@ -52,7 +52,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             limit = loginPerMinute;
         } else if ("/api/v1/feedback".equals(uri)) {
             limit = feedbackPerMinute;
-        } else if (uri.startsWith("/api/v1/admin/media")) {
+        } else if (uri.startsWith("/api/v1/admin/media") || uri.startsWith("/api/v1/admin/photo-assets")) {
             limit = mediaPerMinute;
         } else if (uri.startsWith("/api/v1/admin/")) {
             limit = adminPerMinute;
