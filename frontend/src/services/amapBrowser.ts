@@ -24,6 +24,10 @@ export interface BrowserPoi {
   typeCode: string
   typeName: string
   poiKind: string
+  locationScope?: string
+  scopeLabel?: string
+  straightLineMeters?: number
+  media?: unknown[]
 }
 
 let amapLib: any = null

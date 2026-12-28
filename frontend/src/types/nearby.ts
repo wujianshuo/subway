@@ -65,6 +65,7 @@ export interface AmapToiletPoi {
   typeCode: string
   typeName: string
   poiKind: string
+  straightLineMeters?: number
   locationScope?: string
   scopeLabel?: string
   media?: ToiletMediaRef[]
